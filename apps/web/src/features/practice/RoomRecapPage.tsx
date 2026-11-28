@@ -47,7 +47,7 @@ export function RoomRecapEnded({ finality, interruptionReason, hubTo }: { finali
       <p>{interrupted ? "This room did not finish, so its result is not final." : "This room ended before the match finished."}</p>
     </div>
     <h2>{interrupted ? "This match was interrupted." : "This match ended early."}</h2>
-    <p>{interrupted ? (INTERRUPTION_COPY[interruptionReason ?? ""] ?? "The match stopped before it finished.") : "The room was abandoned before the match finished. Incomplete matches do not grant completion honors."}</p>
+    <p>{interrupted ? (INTERRUPTION_COPY[interruptionReason ?? ""] ?? "The match stopped before it finished.") : "The room was abandoned before the match finished. Incomplete matches do not grant completion achievements."}</p>
     <p>This room did not complete, so it recorded no XP, quest, or day credit.</p>
     <div className="training-recap-actions"><LinkButton to={hubTo}>Back to Team Practice</LinkButton></div>
   </Panel>;
@@ -128,7 +128,7 @@ export function RoomRecapView({ data, finality, pendingCount, seasonId }: { data
     <aside className="training-recap-side" aria-label="Room result details">
       <Panel><h2>How this room counted</h2>
         <p>{data.format === "Pbe" ? "PBE rubric points — no Arcade speed bonus." : "Arcade scoring: accuracy plus up to 25% as a speed bonus."}</p>
-        {data.simulation ? <p>Full-event team rehearsal. Completing it counts toward Simulation honors.</p> : <p>Head-to-head practice with {data.teamCount} {data.teamCount === 1 ? "team" : "teams"}.</p>}
+        {data.simulation ? <p>Full-event team rehearsal. Completing it counts toward Simulation achievement patches.</p> : <p>Head-to-head practice with {data.teamCount} {data.teamCount === 1 ? "team" : "teams"}.</p>}
         <p>Team results stay separate from your individual Scripture mastery.</p>
       </Panel>
       <Panel><h2>Team milestones</h2>

@@ -233,7 +233,7 @@ it('paginates session history and exports CSV', async () => {
     expect(page2.nextBefore).toBeNull();
     const csv = await studentExportCsv(ctx, STUDENT);
     const lines = csv.trim().split('\n');
-    expect(lines[0]).toBe('date,type,mode,correct,attempted,xp,streak_day,honor_earned');
+    expect(lines[0]).toBe('date,type,mode,correct,attempted,xp,streak_day,achievement_earned');
     expect(lines.some(l => l.includes('session') && l.includes('58'))).toBe(true);
     expect(lines.some(l => l.includes('credited_day'))).toBe(true);
 });

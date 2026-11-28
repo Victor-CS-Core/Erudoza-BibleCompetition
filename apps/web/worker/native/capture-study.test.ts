@@ -13,8 +13,15 @@
 // change:
 //   UPDATE_FIXTURES=1 npx vitest run worker/native/capture-study.test.ts
 // A hand-edited fixture is no evidence at all — regenerate, never patch.
+// The day's quest record is SEEDED below (the quest-hooks.test.ts pattern):
+// the daily quest set is a deterministic draw from `userId:localDate`
+// (training/quests.ts), so an unseeded run's recap questsCompleted length
+// depends on the calendar date the suite happens to run on. The seed pins
+// the set the fixture was captured with — Explorer + Sharpshooter complete
+// in this scenario, Marathon (full session target) does not.
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createNativeTestApp, persistCaptureFixture, TEST_ORG, TEST_USER } from "./test-runtime";
+import { QUEST_DEFS, type QuestKey, type QuestRecord } from "./training/quests";
 import type { AttemptResult, ChallengeCard, Progress, ResumedSession, Session, SessionSummary } from "../../src/api/types";
 import type { SessionRecap } from "../../src/api/trainingTypes";
 
@@ -53,6 +60,13 @@ beforeAll(async () => {
   await record("scope", season, { contentPackId: pack, includes: [range], excludes: [] });
   await record("assignment", "assignment", { id: "assignment", seasonId: season, studentUserId: TEST_USER, contentPackId: pack, type: "PrimarySpecialist", ...range }, season, TEST_USER);
   await record("membership", `${season}:${TEST_USER}`, { id: `${season}:${TEST_USER}`, seasonId: season, userId: TEST_USER, studentUserId: TEST_USER, difficulty: "Foundation" }, season, TEST_USER);
+  // Seed today's quest record with a fixed set (see the header note). The
+  // test user has no stored preference, so the server resolves the UTC
+  // default zone and the record id keys on the UTC date.
+  const questDate = new Date().toISOString().slice(0, 10);
+  const questState = (key: QuestKey) => { const d = QUEST_DEFS[key]; return { key, title: d.title, description: d.description, target: d.target, progress: 0, completed: false, xpAwarded: false }; };
+  const questRecord: QuestRecord = { id: `${TEST_ORG}:${TEST_USER}:${questDate}`, localDate: questDate, timeZone: "UTC", quests: [questState("explorer"), questState("sharpshooter"), questState("marathon")], tripleAwarded: false };
+  await record("training-quest", questRecord.id, questRecord, null, TEST_USER);
   for (const [i, id] of sourceIds.entries()) await record("source", id, { id, knowledgeUnitId: id, contentPackId: pack, citation: `Genesis 1:${i + 1}`, bookKey: "GEN", chapter: 1, verse: i + 1, ordinal: i + 1, canonicalText: `Synthetic verse ${i + 1} has words for this exercise.`, isActive: true }, null, pack);
 }, 60000);
 afterAll(async () => { await app?.runtime.dispose(); });

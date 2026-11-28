@@ -194,7 +194,7 @@ it("lists team honors and room awards in the mastery section", async () => {
   const mastery = await screen.findByTestId("student-dashboard-mastery");
   expect(within(mastery).getByText("First Fellowship")).toBeInTheDocument();
   expect(within(mastery).getByText("Team Steady")).toBeInTheDocument();
-  expect(within(mastery).getByText("Team honor")).toBeInTheDocument();
+  expect(within(mastery).getByText("Team achievement")).toBeInTheDocument();
   expect(within(mastery).getByText("Room award")).toBeInTheDocument();
   expect(within(mastery).queryByText("No team awards yet.")).not.toBeInTheDocument();
 });

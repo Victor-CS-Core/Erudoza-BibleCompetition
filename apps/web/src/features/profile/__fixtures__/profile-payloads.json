@@ -26,7 +26,7 @@
           "key": "solo:chapter-strong",
           "title": "Chapter Strong",
           "category": "Scripture",
-          "requirement": "Bring every assigned passage in one chapter, with at least 10 passages, to the honor standard: exact wording 90, reference 80, recognition 80.",
+          "requirement": "Bring every assigned passage in one chapter, with at least 10 passages, to the achievement standard: exact wording 90, reference 80, recognition 80.",
           "ruleVersion": "mastery-v1",
           "earnedAtUtc": null
         },
@@ -34,7 +34,7 @@
           "key": "solo:full-coverage",
           "title": "Complete Mastery",
           "category": "Scripture",
-          "requirement": "Bring every assigned passage in a scope of at least 30 passages to the honor standard: exact wording 90, reference 80, recognition 80.",
+          "requirement": "Bring every assigned passage in a scope of at least 30 passages to the achievement standard: exact wording 90, reference 80, recognition 80.",
           "ruleVersion": "mastery-v1",
           "earnedAtUtc": null
         },
@@ -42,7 +42,7 @@
           "key": "solo:steady-study",
           "title": "Proven Retention",
           "category": "Scripture",
-          "requirement": "Retain the honor standard (exact wording 90, reference 80, recognition 80) on 20 distinct passages and pass an unaided advanced typed retest at least 48 hours after first reaching that standard on each.",
+          "requirement": "Retain the achievement standard (exact wording 90, reference 80, recognition 80) on 20 distinct passages and pass an unaided advanced typed retest at least 48 hours after first reaching that standard on each.",
           "ruleVersion": "mastery-v1",
           "earnedAtUtc": null
         },
@@ -50,7 +50,7 @@
           "key": "solo:review-complete",
           "title": "Review Complete",
           "category": "Scripture",
-          "requirement": "Correctly answer 8 distinct due passages on the first accepted advanced typed review attempt, without hints, while meeting the honor standard (exact wording 90, reference 80, recognition 80).",
+          "requirement": "Correctly answer 8 distinct due passages on the first accepted advanced typed review attempt, without hints, while meeting the achievement standard (exact wording 90, reference 80, recognition 80).",
           "ruleVersion": "mastery-v1",
           "earnedAtUtc": null
         },

@@ -215,7 +215,7 @@ export function StudentDashboardPanel({ student, onClose }: { student: Student; 
           </ul> : <p>No badges earned yet.</p>}
           <h3>Team awards</h3>
           {data.mastery.teamAwards.length ? <ul className="ds-student-dashboard-list">{data.mastery.teamAwards.map(award =>
-            <li key={`${award.source}:${award.key}`}><div><strong>{award.title}</strong><small>{award.seasonName ?? "Unknown season"}{award.earnedAtUtc ? ` · Earned ${formatDate(award.earnedAtUtc)}` : ""}</small></div><Badge tone="info">{award.source === "honor" ? "Team honor" : "Room award"}</Badge></li>)}
+            <li key={`${award.source}:${award.key}`}><div><strong>{award.title}</strong><small>{award.seasonName ?? "Unknown season"}{award.earnedAtUtc ? ` · Earned ${formatDate(award.earnedAtUtc)}` : ""}</small></div><Badge tone="info">{award.source === "honor" ? "Team achievement" : "Room award"}</Badge></li>)}
           </ul> : <p>No team awards yet.</p>}
           <h3>Passage levels</h3>
           <ul className="ds-student-dashboard-list">{data.mastery.levelCounts.map(({ level, count }) =>

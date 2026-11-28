@@ -61,7 +61,7 @@ it("labels full-event team rehearsals and their Simulation honor path", async ()
   vi.mocked(practiceApi.roomRecap).mockResolvedValue(roomRecapFixture({ simulation: true, questsCompleted: [] }));
   page();
   expect(await screen.findByText("Full-event team rehearsal · Completed")).toBeInTheDocument();
-  expect(screen.getByText(/counts toward Simulation honors/)).toBeInTheDocument();
+  expect(screen.getByText(/counts toward Simulation achievement patches/)).toBeInTheDocument();
 });
 it("is honest when the room predates XP tracking", async () => {
   vi.mocked(practiceApi.roomRecap).mockResolvedValue(roomRecapFixture({ xp: { earned: null, tracked: false }, dayCredited: false, questsCompleted: [] }));
@@ -116,7 +116,7 @@ it("shows an abandoned room as Incomplete with no rewards", async () => {
   page();
   expect(await screen.findByRole("heading", { name: "This match ended early." })).toBeInTheDocument();
   expect(screen.getByText("Incomplete")).toBeInTheDocument();
-  expect(screen.getByText(/Incomplete matches do not grant completion honors/)).toBeInTheDocument();
+  expect(screen.getByText(/Incomplete matches do not grant completion achievements/)).toBeInTheDocument();
   expect(screen.queryByText("XP earned")).not.toBeInTheDocument();
 });
 it("missing and denied recaps have safe recovery", async () => {

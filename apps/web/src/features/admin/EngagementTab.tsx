@@ -15,7 +15,7 @@ const columns: { key: SortKey; label: string }[] = [
   { key: "practiceDaysThisWeek", label: "Practice days · 7d" },
   { key: "quests", label: "Quests" },
   { key: "level", label: "Level" },
-  { key: "honorsEarned", label: "Honors" },
+  { key: "honorsEarned", label: "Achievements" },
   { key: "lastActiveAtUtc", label: "Last active" },
 ];
 
@@ -117,7 +117,7 @@ export function EngagementTab({ initialSeasonId }: { initialSeasonId?: string | 
             <td data-label="Practice days">{row.practiceDaysThisWeek} / 7</td>
             <td data-label="Quests">{formatQuests(row.quests)}</td>
             <td data-label="Level">{row.level} · {row.levelName}</td>
-            <td data-label="Honors">{row.honorsEarned}</td>
+            <td data-label="Achievements">{row.honorsEarned}</td>
             <td data-label="Last active">{formatLastActive(row.lastActiveAtUtc)}</td>
           </tr>)}
         </tbody>

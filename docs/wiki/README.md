@@ -47,4 +47,4 @@ Before a user-facing change is merged, also run the normal web typecheck, lint, 
 
 ## Review expectations
 
-Treat wiki copy as product behavior documentation, not marketing copy. Do not promise capabilities that are not enforced by the current route and server. Preserve important distinctions such as assigned Scripture scope versus general reading, individual mastery Honors versus historical practice milestones, and PBE rubric scoring versus Arcade speed scoring.
+Treat wiki copy as product behavior documentation, not marketing copy. Do not promise capabilities that are not enforced by the current route and server. Preserve important distinctions such as assigned Scripture scope versus general reading, individual mastery achievements versus historical practice milestones, and PBE rubric scoring versus Arcade speed scoring.

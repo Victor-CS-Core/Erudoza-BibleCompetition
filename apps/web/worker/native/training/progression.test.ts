@@ -3,6 +3,7 @@ import { handleTraining } from './routes';
 import { Store } from '../store';
 import type { Env, RequestContext } from '../types';
 import * as clock from './clock';
+import { QUEST_DEFS, type QuestKey, type QuestRecord } from './quests';
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createNativeTestApp, TEST_ORG, TEST_USER } from '../test-runtime';
@@ -224,6 +225,12 @@ it('a drawn duplicate in another review session cannot create next-day credit af
     const answer = async (id: string, cardId: string, submission: string) => call(`/api/v1/study/sessions/${id}/attempts`, 'POST', { clientSubmissionId: submission, challengeCardId: cardId, submittedAnswer: 'wrong', responseTimeMs: 0, hintsUsed: false });
     try {
         await app.db.prepare("UPDATE Records SET data=json_set(data,'$.timeZone','America/New_York','$.pending',null) WHERE kind='training-preferences'").run();
+        // Earlier tests in this file earn this season's mastery through the
+        // real clock, so their reviewDueAt values sit at the real run date —
+        // after this test's mocked Sep 2026 "now", the due set would be
+        // empty and Review could not start. Pin the due dates to before the
+        // mocked start so the review set is due on any run date.
+        await app.db.prepare("UPDATE Records SET data=json_set(data,'$.reviewDueAt','2026-09-20T00:00:00.000Z') WHERE kind='mastery' AND season_id=? AND owner_id=?").bind(season, TEST_USER).run();
         const ids = [];
         for (const clientStartId of ['late-review-first', 'late-review-second'])
             ids.push((await (await call('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Review', training: { clientStartId, step: 'Review' } }))!.json() as {
@@ -332,6 +339,16 @@ it('recap lists quests completed mid-session, not only finish-line quests', asyn
     // it completes when this Review session's step completes, mid-session.
     await app.db.prepare("DELETE FROM Records WHERE kind='training-quest' AND owner_id=?").bind(TEST_USER).run();
     await app.db.prepare("DELETE FROM Records WHERE kind='daily-mission'").run();
+    // Seed today's quest record with a set that includes Warmup (the
+    // capture-study pattern): the daily quest set is a deterministic draw
+    // from `userId:localDate` (training/quests.ts), so an unseeded run only
+    // completes Warmup on dates whose draw happens to include it. The
+    // calendar zone is pinned to UTC so the seed keys on the UTC date.
+    await app.db.prepare("UPDATE Records SET data=json_set(data,'$.timeZone','UTC','$.pending',null) WHERE kind='training-preferences'").run();
+    const questDate = new Date().toISOString().slice(0, 10);
+    const questState = (key: QuestKey) => { const d = QUEST_DEFS[key]; return { key, title: d.title, description: d.description, target: d.target, progress: 0, completed: false, xpAwarded: false }; };
+    const questRecord: QuestRecord = { id: `${TEST_ORG}:${TEST_USER}:${questDate}`, localDate: questDate, timeZone: 'UTC', quests: [questState('warmup'), questState('comeback'), questState('marathon')], tripleAwarded: false };
+    await record('training-quest', questRecord.id, questRecord, null, TEST_USER);
     const startResponse = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Review', training: { clientStartId: 'recap-quests', step: 'Review' } });
     expect(startResponse.status).toBe(200);
     const { id } = await startResponse.json() as { id: string };
