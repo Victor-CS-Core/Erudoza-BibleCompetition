@@ -45,4 +45,16 @@ describe("PbeReadinessSection (card 48)", () => {
     expect(screen.queryByText(/Practice HQ/)).toBeNull();
     expect(screen.queryByText(/Responder|Captain's path|Team skill/)).toBeNull();
   });
+
+  it("explains the published-question requirement inline on the fixed-count runs (card 55)", async () => {
+    renderSection();
+    // The requirement is stated up front, before the learner taps Start and
+    // meets the server's 409 — without claiming whether the bank is ready.
+    expect(await screen.findByText("Needs 10 published questions from your assigned passages.")).toBeTruthy();
+    expect(screen.getByText("Needs 45 published questions from your assigned passages.")).toBeTruthy();
+    expect(screen.getByText("Needs 90 published questions from your assigned passages.")).toBeTruthy();
+    expect(screen.getByText(/Needs questions you recently missed/)).toBeTruthy();
+    // Only the four requirement-bound runs carry the line.
+    expect(screen.getAllByText(/^Needs /)).toHaveLength(4);
+  });
 });

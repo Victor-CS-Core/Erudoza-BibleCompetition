@@ -11,13 +11,13 @@ import { PbeReadinessPanel } from "./PbeReadinessPanel";
  * strip reads the summary's honors progress. No new contract, no team
  * skill lab, no progression ladder.
  */
-const RUN_TYPES: { mode: string; name: string; detail: string; badge: string }[] = [
+const RUN_TYPES: { mode: string; name: string; detail: string; badge: string; needs?: string }[] = [
   { mode: "Practice", name: "Practice", detail: "Learn the material with feedback after every answer and the source aid on request.", badge: "8 questions · untimed" },
-  { mode: "Rescue", name: "Rescue", detail: "A short repair run drawn only from questions you recently missed.", badge: "3 questions · untimed" },
+  { mode: "Rescue", name: "Rescue", detail: "A short repair run drawn only from questions you recently missed.", badge: "3 questions · untimed", needs: "Needs questions you recently missed — with nothing to repair, this run can't start." },
   { mode: "Review", name: "Review", detail: "Questions that are due again, so earlier learning sticks.", badge: "Due set · untimed" },
-  { mode: "Checkpoint", name: "Checkpoint", detail: "A timed checkpoint on the official clock — answers freeze when time ends.", badge: "10 questions · official clock" },
-  { mode: "MockHalf", name: "Half mock", detail: "Half an event sitting, straight through with no break.", badge: "45 questions · official clock" },
-  { mode: "MockFull", name: "Full mock", detail: "A full event sitting with a halftime break after question 45.", badge: "90 questions · official clock" },
+  { mode: "Checkpoint", name: "Checkpoint", detail: "A timed checkpoint on the official clock — answers freeze when time ends.", badge: "10 questions · official clock", needs: "Needs 10 published questions from your assigned passages." },
+  { mode: "MockHalf", name: "Half mock", detail: "Half an event sitting, straight through with no break.", badge: "45 questions · official clock", needs: "Needs 45 published questions from your assigned passages." },
+  { mode: "MockFull", name: "Full mock", detail: "A full event sitting with a halftime break after question 45.", badge: "90 questions · official clock", needs: "Needs 90 published questions from your assigned passages." },
   { mode: "Simulation", name: "Challenge", detail: "The shortened timed rehearsal — feedback waits until the finish.", badge: "10 questions · official clock" },
 ];
 
@@ -59,6 +59,7 @@ export function PbeReadinessSection({ seasonId, today }: { seasonId?: string; to
           <div className="pbe-run-copy">
             <strong>{run.name}</strong>
             <span>{run.detail}</span>
+            {run.needs && <span>{run.needs}</span>}
           </div>
           <Badge>{run.badge}</Badge>
           <LinkButton to={runHref(seasonId, run.mode)} data-testid={`pbe-run-${run.mode}`}>Start</LinkButton>

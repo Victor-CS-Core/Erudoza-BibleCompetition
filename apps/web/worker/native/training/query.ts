@@ -14,13 +14,17 @@ import { xpSummary } from './xp';
 import { getDailyQuests, questDto } from './quests';
 import { catalog, identity, kid, missionComplete, missionSteps, preference, resolvePreference, scopeVersion } from './store';
 import type { AwardRecord, MissionHead, MissionRecord, SeasonProgressRecord, WeekRecord } from './store';
-export async function trainingScope(ctx: RequestContext, requested: string | null) { const assignments = await ctx.store.list<Assignment>('assignment', ctx.orgId, { ownerId: ctx.actor.userId }); const introductions=await ctx.store.list<{seasonId:string}>('pbe-introduction-assignment',ctx.orgId,{ownerId:ctx.actor.userId}); const seasons = await ctx.store.list<Season>('season', ctx.orgId); const withAssignment = seasons.filter(s => (assignments.some(a => a.seasonId === s.id)||s.pbeEnabled&&introductions.some(a=>a.seasonId===s.id))); const byNewest = (a: Season, b: Season) => (b.createdAtUtc ?? '').localeCompare(a.createdAtUtc ?? ''); const season = withAssignment.filter(s => (requested ? s.id === requested : s.status === 'Active')).sort(byNewest)[0]
+export async function trainingScope(ctx: RequestContext, requested: string | null) { const assignments = await ctx.store.list<Assignment>('assignment', ctx.orgId, { ownerId: ctx.actor.userId }); const introductions=await ctx.store.list<{seasonId:string}>('pbe-introduction-assignment',ctx.orgId,{ownerId:ctx.actor.userId}); const seasons = await ctx.store.list<Season>('season', ctx.orgId);
+    // Card 58: index the season matching once per request instead of
+    // rescanning both lists for every season (was quadratic in list sizes).
+    const assignmentSeasonIds = new Set(assignments.map(a => a.seasonId)), introductionSeasonIds = new Set(introductions.map(a => a.seasonId)), assignmentsBySeason = new Map<string, Assignment[]>(); for (const a of assignments) { const list = assignmentsBySeason.get(a.seasonId); if (list) list.push(a); else assignmentsBySeason.set(a.seasonId, [a]); }
+    const withAssignment = seasons.filter(s => (assignmentSeasonIds.has(s.id)||s.pbeEnabled&&introductionSeasonIds.has(s.id))); const byNewest = (a: Season, b: Season) => (b.createdAtUtc ?? '').localeCompare(a.createdAtUtc ?? ''); const season = withAssignment.filter(s => (requested ? s.id === requested : s.status === 'Active')).sort(byNewest)[0]
     // Fallback: when the student's only assignments sit in a season that has
     // not started yet, surface that season (status as-is) so the home page can
     // say "Training opens when this season is Active" instead of the
     // misleading "Not assigned". Sources below still resolve only for Active
     // seasons, so nothing becomes studyable early.
-    ?? (requested ? null : withAssignment.sort(byNewest)[0] ?? null); const sources = season && season.status === 'Active' ? await effectiveSources(ctx, season.id, ctx.actor.userId) : []; const required = season ? requiredSources(sources, assignments.filter(a => a.seasonId === season.id)) : []; return { season, sources, requiredSources: required, fingerprint: await scopeVersion(sources) }; }
+    ?? (requested ? null : withAssignment.sort(byNewest)[0] ?? null); const sources = season && season.status === 'Active' ? await effectiveSources(ctx, season.id, ctx.actor.userId) : []; const required = season ? requiredSources(sources, assignmentsBySeason.get(season.id) ?? []) : []; return { season, sources, requiredSources: required, fingerprint: await scopeVersion(sources) }; }
 export async function honors(ctx: RequestContext, seasonId: string | null, streak = 0, precomputed?: { season: Season | null; sources: Source[]; requiredSources: Source[]; fingerprint: string }) {
     // today() already derived the scope for the same season; reuse it instead of deriving twice.
     const scope = precomputed ?? await trainingScope(ctx, seasonId), p = await preference(ctx);
@@ -68,14 +72,24 @@ export async function journey(ctx: RequestContext, seasonId: string | null, afte
         throw new HttpError(400, 'Invalid journey cursor.');
     const states = scope.season ? await ctx.store.list<Mastery>('mastery', ctx.orgId, { seasonId: scope.season.id, ownerId: ctx.actor.userId }) : [];
     const sources = [...scope.sources].sort((a, b) => a.bookKey.localeCompare(b.bookKey) || a.chapter - b.chapter || a.ordinal - b.ordinal), page = sources.slice(offset, offset + 100), chapters: PassageJourneyPage['chapters'] = [];
+    // Card 58: index once per request — chapter groups over the full sorted
+    // source list, mastery by knowledge unit (first row wins, matching the
+    // old find()), and the set of units with any Strong/Mastered scored row
+    // (matching the old some()). The old code rescanned sources × states
+    // for every chapter and every passage.
+    const sourcesByChapter = new Map<string, Source[]>(); for (const s of sources) { const key = `${s.bookKey}:${s.chapter}`; const list = sourcesByChapter.get(key); if (list) list.push(s); else sourcesByChapter.set(key, [s]); }
+    const masteryByUnit = new Map<string, Mastery>(), strongUnits = new Set<string>(); for (const row of states) { if (!masteryByUnit.has(row.knowledgeUnitId)) masteryByUnit.set(row.knowledgeUnitId, row); if (isScoredMasteryVersion(row.algorithmVersion) && ['Strong', 'Mastered'].includes(row.level)) strongUnits.add(row.knowledgeUnitId); }
+    const chapterByKey = new Map<string, PassageJourneyPage['chapters'][number]>();
     for (const source of page) {
-        let chapter = chapters.find(c => c.bookKey === source.bookKey && c.chapter === source.chapter);
+        const chapterKey = `${source.bookKey}:${source.chapter}`;
+        let chapter = chapterByKey.get(chapterKey);
         if (!chapter) {
-            const all = sources.filter(s => s.bookKey === source.bookKey && s.chapter === source.chapter);
-            chapter = { bookKey: source.bookKey, chapter: source.chapter, scopeLabel: 'Assigned scope', eligibleCount: all.length, seenCount: all.filter(s => states.some(m => m.knowledgeUnitId === kid(s))).length, strongCount: all.filter(s => states.some(m => m.knowledgeUnitId === kid(s) && isScoredMasteryVersion(m.algorithmVersion) && ['Strong', 'Mastered'].includes(m.level))).length, passages: [] };
+            const all = sourcesByChapter.get(chapterKey) ?? [];
+            chapter = { bookKey: source.bookKey, chapter: source.chapter, scopeLabel: 'Assigned scope', eligibleCount: all.length, seenCount: all.filter(s => masteryByUnit.has(kid(s))).length, strongCount: all.filter(s => strongUnits.has(kid(s))).length, passages: [] };
+            chapterByKey.set(chapterKey, chapter);
             chapters.push(chapter);
         }
-        const m = states.find(m => m.knowledgeUnitId === kid(source));
+        const m = masteryByUnit.get(kid(source));
         chapter.passages.push({ knowledgeUnitId: kid(source), title: source.citation, level: m?.level ?? 'Unseen', algorithmVersion: m?.algorithmVersion ?? 'Unknown', skills: { exactWording: m?.exactWording ?? 0, recognition: m?.recognition ?? 0, reference: m?.reference ?? 0, sequence: m?.sequence ?? 0, factualRecall: m?.factualRecall ?? 0 }, dueAtUtc: m?.reviewDueAt ?? null });
     }
     return { seasonId: scope.season?.id ?? seasonId ?? '', scopeVersion: scope.fingerprint, after: offset + 100 < sources.length ? String(offset + 100) : null, chapters };

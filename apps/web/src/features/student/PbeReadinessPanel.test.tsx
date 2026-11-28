@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { PbeReadiness } from "../../api/pbeTypes";
 import { PbeReadinessPanel } from "./PbeReadinessPanel";
@@ -40,10 +40,25 @@ describe("PbeReadinessPanel (card 49)", () => {
     expect(screen.getByText("88%")).toBeTruthy();
   });
 
-  it("hides itself when the readiness read fails, so the entry page still works", async () => {
+  it("shows a retry state when the readiness read fails, distinct from the no-data state", async () => {
     readiness.current = null; readiness.fail = true;
-    const { container } = renderPanel();
-    await new Promise(resolve => setTimeout(resolve, 50));
-    expect(container.querySelector('[data-testid="pbe-readiness"]')).toBeNull();
+    renderPanel();
+    expect(await screen.findByText(/Couldn't load your readiness/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    // An error is not "no evidence": no dimension rows, no pending badges.
+    expect(screen.queryByText("Not measured yet")).toBeNull();
+    expect(screen.queryByText("Coverage")).toBeNull();
+  });
+
+  it("retry refetches and renders the dimensions once the read recovers", async () => {
+    readiness.current = fixture; readiness.fail = true;
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    // Still failing: the retry state stays.
+    expect(await screen.findByText(/Couldn't load your readiness/)).toBeTruthy();
+    readiness.fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Coverage")).toBeTruthy();
+    expect(screen.queryByText(/Couldn't load your readiness/)).toBeNull();
   });
 });

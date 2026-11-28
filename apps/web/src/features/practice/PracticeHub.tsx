@@ -6,6 +6,7 @@ import { trainingApi } from "../../api/training";
 import type { TrainingToday } from "../../api/trainingTypes";
 import { PracticeHero, PracticeMilestones, PracticeMissionCard, PracticeMomentum, PracticePulse, PracticeRoomCard, PracticeStreakCard, SimulationPatchCard, TeamPracticePatchCard, honorPatchState, invitationDestinationText, shelfOrder, shelfSummary, simulationPatchState, type HubCta } from "./PracticeHubSections";
 import { nativeCloudflare } from "../../api/practiceTransport";
+import { bootstrapPollInterval, hasLiveRoom, useDocumentHidden } from "./polling";
 import { useAuth } from "../../auth/AuthContext";
 import { Badge, Button, HelpTip, LinkButton, LoadingState, Notice, PageHeader, Panel, Select } from "../../components/ui";
 import { ThemedImage } from "../../components/brand/ThemedImage";
@@ -27,7 +28,8 @@ export function PracticeHub() {
   const cache = useQueryClient();
   const profile = useMyProfile();
   const teamHonors = profile.data?.honors.filter(honor => honor.category === "Team Practice") ?? [];
-  const bootstrap = useQuery({ queryKey: ["practice", org], queryFn: () => practiceApi.bootstrap(org), refetchInterval: nativeCloudflare ? 60000 : 15000 });
+  const hidden = useDocumentHidden();
+  const bootstrap = useQuery({ queryKey: ["practice", org], queryFn: () => practiceApi.bootstrap(org), refetchInterval: query => bootstrapPollInterval({ hasLiveRoom: hasLiveRoom(query.state.data?.rooms), hidden, nativeCloudflare }) });
   // Practice HQ Phase 1: the hub composes the existing training summary
   // (XP/level, mission, quests, streak, weekly goal, nextAction) beside the
   // practice bootstrap. Same query key as the profile page so the two share

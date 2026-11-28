@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { trainingApi } from "../../api/training";
 import type { PbeReadinessDimension } from "../../api/pbeTypes";
-import { Badge, HelpTip, Panel, ProgressMeter } from "../../components/ui";
+import { Badge, Button, HelpTip, Notice, Panel, ProgressMeter } from "../../components/ui";
 
 /**
  * Card 49 (GitHub #50): the readiness dimensions panel. The server
@@ -9,10 +9,23 @@ import { Badge, HelpTip, Panel, ProgressMeter } from "../../components/ui";
  * (pbe-readiness-v1) — this panel only renders them. A dimension with
  * no evidence yet shows "Not measured yet" with NO bar: an honest
  * pending state, never a guessed fill.
+ *
+ * Card 57: a failed read is NOT the no-data state — the panel shows a
+ * compact retry state so a temporary failure is visible and
+ * recoverable instead of silently vanishing.
  */
 export function PbeReadinessPanel({ seasonId }: { seasonId: string }) {
   const readiness = useQuery({ queryKey: ["pbe-readiness", seasonId], queryFn: () => trainingApi.pbeReadiness(seasonId), retry: false });
-  if (readiness.isError) return null;
+  if (readiness.isError) return <Panel as="section" aria-labelledby="pbe-readiness-title" data-testid="pbe-readiness">
+    <div className="training-panel-title">
+      <div>
+        <h3 id="pbe-readiness-title">Your readiness</h3>
+        <p>What your practice so far shows, measured from your real answers.</p>
+      </div>
+    </div>
+    <Notice tone="danger">Couldn't load your readiness. Check your connection and try again.</Notice>
+    <p><Button variant="secondary" size="compact" onClick={() => { void readiness.refetch(); }}>Retry</Button></p>
+  </Panel>;
   return <Panel as="section" aria-labelledby="pbe-readiness-title" data-testid="pbe-readiness">
     <div className="training-panel-title">
       <div>
