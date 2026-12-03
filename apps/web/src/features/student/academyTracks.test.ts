@@ -9,9 +9,7 @@ import {
   academyUnavailableCopy,
   canStartAcademyTrack,
   resolveStudyFormat,
-  STUDY_BEHAVIOR_MATRIX,
   STUDY_MODE_CARDS,
-  studyModeCardDescription,
   studySessionFraming,
   visibleAcademyTracks,
 } from "./academyTracks";
@@ -86,22 +84,22 @@ describe("canStartAcademyTrack", () => {
 
 describe("academyUnavailableCopy", () => {
   it("explains hidden tracks without inventing scores", () => {
-    expect(academyUnavailableCopy("review")).toBe("Nothing is due for review right now.");
+    expect(academyUnavailableCopy("review")).toBe("No passages are due for review.");
     expect(academyUnavailableCopy("review", { seasonStatus: "Draft", reviewDueCount: 2 })).toBe(
-      "Review opens once your season starts.",
+      "Reviews open when this season is Active.",
     );
     expect(academyUnavailableCopy("review", { seasonStatus: "Active", reviewDueCount: 0 })).toBe(
-      "Nothing is due for review right now.",
+      "No passages are due for review.",
     );
-    expect(academyUnavailableCopy("rehearsal")).toBe("Rehearse opens once your season starts.");
-    expect(academyUnavailableCopy("learner")).toBe("Learn opens once your season starts.");
+    expect(academyUnavailableCopy("rehearsal")).toBe("Rehearsal opens when this season is Active.");
+    expect(academyUnavailableCopy("learner")).toBe("Learner drill opens when this season is Active.");
   });
 });
 
 describe("ACADEMY_TRACKS leftover verbs", () => {
   it("names learner and rehearsal copy without practice or simulation", () => {
     expect(ACADEMY_TRACKS.learner.description).toBe(
-      "Learn your passage with memory games and drills.",
+      "Drill the assigned passage with memorization games.",
     );
     expect(ACADEMY_TRACKS.rehearsal.description).toBe(
       "Run a PBE-style rehearsal from the assigned Scripture.",
@@ -114,7 +112,7 @@ describe("ACADEMY_TRACKS leftover verbs", () => {
 
 describe("academyActivityName", () => {
   it("names existing study activities from the games spec", () => {
-    expect(academyActivityName("MissingWords")).toBe("Fill in the Blank");
+    expect(academyActivityName("MissingWords")).toBe("Missing Words");
     expect(academyActivityName("VerseBuilder")).toBe("Verse Builder");
     expect(academyActivityName("ReferenceMatch")).toBe("Reference Match");
     expect(academyActivityName("WhatComesNext")).toBe("What Comes Next");
@@ -181,18 +179,18 @@ describe("resolveStudyFormat", () => {
 
 describe("academyModeRules", () => {
   it("lists Learn aids per format", () => {
-    expect(academyModeRules("learner", "Pbe")).toEqual(["Reader help allowed", "Feedback right away", "Untimed"]);
+    expect(academyModeRules("learner", "Pbe")).toEqual(["Read source with assistance", "Immediate feedback", "Untimed"]);
     expect(academyModeRules("learner", "Memory")).toEqual(["Multiple choice", "Scripture reader", "Recitation panel"]);
   });
 
   it("keeps Review untimed with immediate feedback and no source aid in PBE", () => {
-    expect(academyModeRules("review", "Pbe")).toContain("No reader help");
-    expect(academyModeRules("review", "Memory")).toEqual(["Due passages only", "Feedback right away", "Untimed"]);
+    expect(academyModeRules("review", "Pbe")).toContain("No source aid in Review");
+    expect(academyModeRules("review", "Memory")).toEqual(["Due passages only", "Immediate feedback", "Untimed"]);
   });
 
   it("describes Rehearse as exam conditions", () => {
     expect(academyModeRules("rehearsal", "Pbe")).toEqual(["Shortened timed practice", "Answers freeze", "Feedback at end"]);
-    expect(academyModeRules("rehearsal", "Memory")).toEqual(["Typed answers only", "No reader", "No recitation", "Feedback as you go"]);
+    expect(academyModeRules("rehearsal", "Memory")).toEqual(["Typed answers only", "No reader", "No recitation"]);
   });
 });
 
@@ -200,46 +198,7 @@ describe("studySessionFraming", () => {
   it("gives each mode a distinct identity", () => {
     expect(studySessionFraming("Practice").eyebrow).toBe("Learn · coached practice");
     expect(studySessionFraming("Review").eyebrow).toBe("Review · due practice");
-    expect(studySessionFraming("Simulation").eyebrow).toBe("Rehearse · challenge mode");
-  });
-});
-
-describe("Q8 Simulation framing split", () => {
-  it("states the feedback contract per format in session framing", () => {
-    const memory = studySessionFraming("Simulation", "Memory").blurb;
-    const pbe = studySessionFraming("Simulation", "Pbe").blurb;
-    expect(memory).not.toBe(pbe);
-    // Memory Simulation really checks each answer immediately.
-    expect(memory).toContain("checked as you go");
-    expect(memory).not.toContain("at the end");
-    // PBE Simulation really defers feedback to completion.
-    expect(pbe).toContain("you'll see how you did at the end");
-    expect(pbe).not.toContain("as you go");
-    // The format-less call is the Memory session page, so it defaults to Memory.
-    expect(studySessionFraming("Simulation").blurb).toBe(memory);
-  });
-
-  it("states the feedback contract per format on the Rehearse mode card", () => {
-    const card = STUDY_MODE_CARDS.find((entry) => entry.mode === "Simulation")!;
-    const memory = studyModeCardDescription(card, "Memory");
-    const pbe = studyModeCardDescription(card, "Pbe");
-    expect(memory).not.toBe(pbe);
-    expect(memory).toContain("checked as you go");
-    expect(memory).not.toContain("results at the end");
-    expect(pbe).toContain("results at the end");
-    expect(pbe).not.toContain("as you go");
-    // The shared fallback description must not promise one format's contract.
-    expect(card.description).not.toContain("results at the end");
-    expect(card.description).not.toContain("as you go");
-  });
-
-  it("splits the rehearsal feedback contract in the rules and behavior matrix", () => {
-    expect(academyModeRules("rehearsal", "Memory")).toContain("Feedback as you go");
-    expect(academyModeRules("rehearsal", "Pbe")).toContain("Feedback at end");
-    const pbeRow = STUDY_BEHAVIOR_MATRIX.find((row) => row.behavior === "PBE feedback")!;
-    const memoryRow = STUDY_BEHAVIOR_MATRIX.find((row) => row.behavior === "Memory feedback")!;
-    expect(pbeRow.rehearse).toBe("At end");
-    expect(memoryRow.rehearse).toBe("As you go");
+    expect(studySessionFraming("Simulation").eyebrow).toBe("Rehearse · exam mode");
   });
 });
 

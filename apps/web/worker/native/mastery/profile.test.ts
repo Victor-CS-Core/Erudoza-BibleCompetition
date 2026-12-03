@@ -18,10 +18,10 @@ beforeAll(async () => {
   for (const [user, org] of [[otherUser, TEST_ORG], [foreignUser, foreignOrg]]) await app.db.prepare("INSERT INTO Users(id,org_id,user_name,display_name,kind,role,password_hash,credential_version) SELECT ?,?,?,'Fixture','Student','Student',password_hash,'v1' FROM Users WHERE id=?").bind(user, org, user, TEST_USER).run();
 }, 30000);
 afterAll(async () => { await app?.runtime.dispose(); });
-it('returns 22 locked definitions read-only and rejects arbitrary, unauthenticated and legacy selections', async () => {
+it('returns16 locked definitions read-only and rejects arbitrary, unauthenticated and legacy selections', async () => {
   const before = await rows(), result = await request('/api/v1/profile/me'); expect(result.status).toBe(200);
   const profile = await result.json() as { honors: { earnedAtUtc: string | null }[]; avatarHonorKey: string | null };
-  expect(profile.honors).toHaveLength(22); expect(profile.honors.every(h => h.earnedAtUtc === null)).toBe(true); expect(profile.avatarHonorKey).toBeNull(); expect(await rows()).toBe(before);
+  expect(profile.honors).toHaveLength(16); expect(profile.honors.every(h => h.earnedAtUtc === null)).toBe(true); expect(profile.avatarHonorKey).toBeNull(); expect(await rows()).toBe(before);
   expect((await app.fetch('/api/v1/profile/me')).status).toBe(401);
   for (const key of ['https://evil.invalid/avatar.png', 'first-fellowship', 'solo:unknown']) expect((await request('/api/v1/profile/me/avatar', 'PUT', { honorKey: key })).status).toBe(400);
   expect((await request('/api/v1/profile/me/avatar', 'PUT', {})).status).toBe(400);
@@ -70,23 +70,4 @@ it('preserves simulation unlock evidence while reconciled eligibility gates prof
  expect(await (await request('/api/v1/profile/me/avatar','PUT',{honorKey:key})).json()).toMatchObject({avatarHonorKey:key});
  await app.db.prepare("UPDATE Records SET data=json_set(data,'$.eligible',json('false')) WHERE kind='simulation-eligibility' AND id=? AND org_id=?").bind(eligibility.id,TEST_ORG).run();
  expect(await (await request('/api/v1/profile/me')).json()).toMatchObject({avatarHonorKey:null});expect(await (await request(`/api/v1/profile/identities?userId=${TEST_USER}`)).json()).toEqual([{userId:TEST_USER,avatarHonorKey:null,avatarKind:'initials',character:null}]);expect((await store.get('mastery-honor',id,TEST_ORG))?.value).toEqual(unlock);
-});
-
-it('marks one notification read by id and leaves the rest unread', async () => {
-  const insert = (id: string) => app.db.prepare("INSERT INTO Records(kind,id,org_id,season_id,owner_id,data) VALUES('notification',?,?,?,?,?)").bind(id, TEST_ORG, 'season', TEST_USER, JSON.stringify({ id, seasonId: 'season', seasonName: 'Daniel', studentUserId: TEST_USER, actorUserId: 'coach', actorDisplayName: 'Coach Maya', action: 'added', citation: 'John 3:16–18', readAtUtc: null, createdAtUtc: new Date().toISOString() })).run();
-  await insert('note-1'); await insert('note-2');
-  const one = await request('/api/v1/profile/me/notifications/read', 'POST', { id: 'note-1' });
-  expect(one.status).toBe(200);
-  expect(await one.json()).toMatchObject({ unreadCount: 1 });
-  const list = await (await request('/api/v1/profile/me/notifications')).json() as { notifications: { id: string; readAtUtc: string | null }[]; unreadCount: number };
-  expect(list.unreadCount).toBe(1);
-  expect(list.notifications.find(n => n.id === 'note-1')?.readAtUtc).not.toBeNull();
-  expect(list.notifications.find(n => n.id === 'note-2')?.readAtUtc).toBeNull();
-  // Another user's id is not ours to mark.
-  const foreign = await request('/api/v1/profile/me/notifications/read', 'POST', { id: 'note-2' });
-  expect(await foreign.json()).toMatchObject({ unreadCount: 0 });
-  // No body keeps the original mark-everything behavior.
-  await insert('note-3');
-  const all = await request('/api/v1/profile/me/notifications/read', 'POST');
-  expect(await all.json()).toMatchObject({ unreadCount: 0 });
 });

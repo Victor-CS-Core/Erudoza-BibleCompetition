@@ -6,8 +6,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { api } from "../api/client";
-import { practiceApi } from "../api/practice";
-import { isMasterAdminEmail } from "../api/controlCenter";
 import { ErudozaWordmark } from "../components/brand/ErudozaWordmark";
 import { PathfinderBackdrop } from "../components/brand/PathfinderBackdrop";
 import { AppIcon } from "../components/AppIcon";
@@ -37,23 +35,14 @@ function CommandFrame({ coach }: { coach: boolean }) {
   const pathSeason = coach ? location.pathname.match(/^\/admin\/seasons\/([^/]+)/)?.[1] : undefined;
   const switchSeason = (pathSeason && pathSeason !== "new" ? pathSeason : null) ?? selectedSeason ?? rememberedSeason;
   useEffect(() => { if (selectedSeason) { try { sessionStorage.setItem(seasonStorageKey, selectedSeason); } catch { /* Storage is optional. */ } } }, [seasonStorageKey, selectedSeason]);
-  // Team Practice section children only make sense when the org has Team
-  // Practice on; the bootstrap query is the same one the hub uses, so this
-  // costs no extra request once the hub has been visited. Until it resolves
-  // (or if it fails) the children stay — hiding nav on a guess is worse.
-  const practiceBootstrap = useQuery({ queryKey: ["practice", me?.organizationId], queryFn: () => practiceApi.bootstrap(me!.organizationId), enabled: !!me?.organizationId, staleTime: 60_000 });
-  const items = navigation(coach, coach ? switchSeason : selectedSeason, canSwitch, me?.kind === "Adult" && me.role !== "Student" ? me.role : null, practiceBootstrap.data ? practiceBootstrap.data.enabled : true, isMasterAdminEmail(me?.email));
+  const items = navigation(coach, coach ? switchSeason : selectedSeason, canSwitch, me?.kind === "Adult" && me.role !== "Student" ? me.role : null);
   const searchItems = coach ? items : [...items, ...studentSearchExtras(canSwitch, selectedSeason)];
   const active = currentDestination(items, location.pathname);
   const route = location.pathname + location.search + location.hash;
   const [commandRoute, setCommandRoute] = useState<string | null>(null);
   const commandOpen = commandRoute === route;
   const commandOpener = useRef<HTMLElement | null>(null);
-  // The mobile "More" button opens the hub to browse, not to search: it must
-  // not focus (or select text in) the search field. The masthead search
-  // trigger and Ctrl/Cmd+K open it search-first.
-  const [commandFocusSearch, setCommandFocusSearch] = useState(true);
-  const openCommand = (opener: HTMLElement, focusSearch = true) => { commandOpener.current = opener; setCommandFocusSearch(focusSearch); setCommandRoute(route); };
+  const openCommand = (opener: HTMLElement) => { commandOpener.current = opener; setCommandRoute(route); };
   const closeCommand = useCallback(() => {
     setCommandRoute(null);
     requestAnimationFrame(() => { if (commandOpener.current?.isConnected) commandOpener.current.focus(); });
@@ -63,10 +52,10 @@ function CommandFrame({ coach }: { coach: boolean }) {
   const storageKey = `erudoza:pins:${me?.organizationId}:${me?.userId}:${coach ? "coach" : "student"}`;
   const [pinned, setPinned] = useState<string[]>(() => {
     try { const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "null"); if (Array.isArray(saved)) return [...new Set(saved.filter((id): id is string => typeof id === "string" && items.some(item => item.id === id)))]; } catch { /* Browser storage can be unavailable. */ }
-    return isContentManager ? ["materials", "news"] : coach ? ["overview", "seasons", "students", "assignments", "practice"] : ["home", "study", "practice"];
+    return isContentManager ? ["materials", "news"] : coach ? ["overview", "seasons", "students", "assignments", "practice"] : ["home", "study", "progress"];
   });
   const visibleShortcuts = active && !pinned.includes(active.id) ? [...pinned, active.id] : pinned;
-  const mobileIds = isContentManager ? ["materials", "news"] : coach ? ["overview", "seasons", "students"] : ["home", "study", "practice"];
+  const mobileIds = isContentManager ? ["materials", "news"] : coach ? ["overview", "seasons", "students"] : ["home", "study", "progress"];
   const mobileActive = active?.id;
   const mobileItems = mobileIds.map(id => items.find(item => item.id === id)!);
   useEffect(() => {
@@ -101,7 +90,7 @@ function CommandFrame({ coach }: { coach: boolean }) {
     return next;
   });
   useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); if (commandRoute === route) closeCommand(); else { commandOpener.current = document.activeElement as HTMLElement | null; setCommandFocusSearch(true); setCommandRoute(route); } } };
+    const shortcut = (event: KeyboardEvent) => { if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") { event.preventDefault(); if (commandRoute === route) closeCommand(); else { commandOpener.current = document.activeElement as HTMLElement | null; setCommandRoute(route); } } };
     window.addEventListener("keydown", shortcut); return () => window.removeEventListener("keydown", shortcut);
   }, [route, commandRoute, closeCommand]);
   useEffect(() => {
@@ -175,8 +164,8 @@ function CommandFrame({ coach }: { coach: boolean }) {
     <div className="training-workspace pathfinder-canvas"><PathfinderBackdrop /><main id="training-main" className="training-main" data-testid={coach ? "coach-main" : "learner-main"}><Outlet /></main><AppFooter supportEnabled={coach && me?.kind === "Adult"} /></div>
     <nav className="command-bottom-nav" aria-label="Mobile navigation">
       {mobileItems.map(item => <Link key={item.id} to={item.to} aria-current={mobileActive === item.id ? "page" : undefined}><AppIcon name={item.icon} /><span>{item.id === "home" ? "HQ" : item.label}</span></Link>)}
-      <Button variant="ghost" aria-label="More" aria-current={!mobileIds.includes(mobileActive ?? "") ? "page" : undefined} aria-haspopup="dialog" onClick={event => openCommand(event.currentTarget, false)}><AppIcon name="grid" /><span>More</span></Button>
+      <Button variant="ghost" aria-label="More" aria-current={!mobileIds.includes(mobileActive ?? "") ? "page" : undefined} aria-haspopup="dialog" onClick={event => openCommand(event.currentTarget)}><AppIcon name="grid" /><span>More</span></Button>
     </nav>
-    {commandOpen && <CommandCenter items={searchItems} coach={coach} expanded={expanded} toggleExpanded={id => setExpanded(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id])} onClose={closeCommand} focusSearch={commandFocusSearch} />}
+    {commandOpen && <CommandCenter items={searchItems} coach={coach} expanded={expanded} toggleExpanded={id => setExpanded(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id])} onClose={closeCommand} />}
   </div>;
 }

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { pbkdf2Sync } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createNativeTestApp, TEST_ORG } from './test-runtime';
 import { atomic } from './application/model';
@@ -21,6 +22,34 @@ it('serves a student session history page and CSV export instead of 404',async()
  expect(csv.headers.get('content-type')).toContain('text/csv');
  expect((await csv.text()).length).toBeGreaterThan(0);
 });
+it('gates the season assignment roster to admins while students see only their own',async()=>{
+ const {season,pack,student}=await setup('roster-gate');
+ expect((await call(`/seasons/${season.id}/assignments`,'POST',{studentUserId:student.userId,contentPackId:pack.id,type:'PrimarySpecialist',range:passage})).status).toBe(200);
+ // Content Manager adult user, inserted directly (same pattern as pbe-materials.test.ts).
+ const salt = Buffer.alloc(16, 7);
+ const hash = `pbkdf2:${salt.toString('base64')}:${pbkdf2Sync('Admin!123', salt, 100000, 32, 'sha256').toString('base64')}`;
+ await app.db.prepare("INSERT INTO Users(id,org_id,user_name,display_name,kind,role,password_hash,credential_version) VALUES(?,?,?,?,?,?,?,?)")
+  .bind(crypto.randomUUID(), TEST_ORG, 'roster-content-manager', 'Roster content manager', 'Adult', 'Content Manager', hash, 'v1').run();
+ const cmLogin = await app.fetch('/api/v1/auth/login', { method: 'POST', headers: { Origin: 'https://erudoza.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: 'roster-content-manager', password: 'Admin!123' }) });
+ const cmCookie = cmLogin.headers.get('set-cookie')!.split(';')[0];
+ // Content Manager is neither admin nor learner: the enriched roster is denied.
+ expect((await call(`/seasons/${season.id}/assignments`, 'GET', undefined, cmCookie)).status).toBe(403);
+ // Season detail itself stays reachable for the Content Manager (only the roster is gated).
+ expect((await call(`/seasons/${season.id}`, 'GET', undefined, cmCookie)).status).toBe(200);
+ // Student still sees only their own assignments.
+ const studentLogin = await app.fetch('/api/v1/auth/login', { method: 'POST', headers: { Origin: 'https://erudoza.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: 'roster-gate', password: 'Testing!123' }) });
+ const studentCookie = studentLogin.headers.get('set-cookie')!.split(';')[0];
+ const own = await call(`/seasons/${season.id}/assignments`, 'GET', undefined, studentCookie);
+ expect(own.status).toBe(200);
+ const ownList = await own.json() as { studentUserId: string }[];
+ expect(ownList).toHaveLength(1);
+ expect(ownList[0].studentUserId).toBe(student.userId);
+ // Owner keeps the full enriched roster.
+ const full = await call(`/seasons/${season.id}/assignments`);
+ expect(full.status).toBe(200);
+ const fullList = await full.json() as { studentUserId: string; studentDisplayName: string | null }[];
+ expect(fullList.some(a => a.studentUserId === student.userId && a.studentDisplayName === 'roster-gate')).toBe(true);
+});
 it('excludes legacy mastery from current coverage without dropping review evidence',async()=>{
  const {season,pack,student}=await setup('legacy-mastery');await call(`/seasons/${season.id}/assignments`,'POST',{studentUserId:student.userId,contentPackId:pack.id,type:'PrimarySpecialist',range:passage});
  const sources=await (await call(`/content-packs/${pack.id}/source-units`)).json() as {id:string;verse:number}[];const source=sources.find(s=>s.verse===1)!;
@@ -30,47 +59,6 @@ it('excludes legacy mastery from current coverage without dropping review eviden
  await store.put('mastery','legacy-test',TEST_ORG,{...value,algorithmVersion:'v2-skill-evidence'},1);
  coverage=await (await call(`/seasons/${season.id}/coverage`)).json() as typeof coverage;expect(coverage.students[0].masteredCount).toBe(1);
 });
-it('reports every assignment range in coverage while keeping the deduplicated verse total', async () => {
- const twoBook = { packKey: 'coverage-ranges', version: 1, locale: 'en', sourceType: 'Scripture', documents: [
-  { name: 'Daniel', units: [1, 2, 3].map(n => ({ citation: `Daniel 1:${n}`, bookKey: 'DAN', chapter: 1, verse: n, ordinal: n, text: `Canonical Daniel verse ${n} for coverage ranges.` })) },
-  { name: 'Numbers', units: [1, 2, 3].map(n => ({ citation: `Numbers 1:${n}`, bookKey: 'NUM', chapter: 1, verse: n, ordinal: 100 + n, text: `Canonical Numbers verse ${n} for coverage ranges.` })) },
- ] };
- const packResponse = await call('/content-packs/import', 'POST', twoBook);
- expect(packResponse.status).toBe(200);
- const pack = await packResponse.json() as { id: string };
- const season = await (await call('/seasons', 'POST', { name: 'coverage-ranges', yearLabel: '2026', ruleProfileKey: 'PBE_STYLE_V1' })).json() as { id: string };
- const full = [{ bookKey: 'DAN', startChapter: 1, startVerse: 1, endChapter: 1, endVerse: 3 }, { bookKey: 'NUM', startChapter: 1, startVerse: 1, endChapter: 1, endVerse: 3 }];
- expect((await call(`/seasons/${season.id}/scope`, 'POST', { contentPackId: pack.id, includes: full, excludes: [] })).status).toBe(204);
- const mkStudent = async (name: string) => (await (await call('/students', 'POST', { userName: name, displayName: name, password: 'Testing!123' })).json()) as { userId: string };
- const assign = async (studentUserId: string, type: string, range: object) => expect((await call(`/seasons/${season.id}/assignments`, 'POST', { studentUserId, contentPackId: pack.id, type, range })).status).toBe(200);
- type CoverageRow = { studentUserId: string; bookKey: string; startVerse: number; endVerse: number; rangeCount: number; otherRanges: { bookKey: string; startVerse: number; endVerse: number }[]; eligibleUnitCount: number };
- const row = async (studentUserId: string) => { const cov = await (await call(`/seasons/${season.id}/coverage`)).json() as { students: CoverageRow[] }; return cov.students.find(s => s.studentUserId === studentUserId)!; };
- const dan = (startVerse: number, endVerse: number) => ({ bookKey: 'DAN', startChapter: 1, startVerse, endChapter: 1, endVerse });
- const num = (startVerse: number, endVerse: number) => ({ bookKey: 'NUM', startChapter: 1, startVerse, endChapter: 1, endVerse });
-
- const single = await mkStudent('cov-single');
- await assign(single.userId, 'PrimarySpecialist', dan(1, 2));
- expect(await row(single.userId)).toMatchObject({ bookKey: 'DAN', startVerse: 1, endVerse: 2, rangeCount: 1, otherRanges: [], eligibleUnitCount: 2 });
-
- const disjoint = await mkStudent('cov-disjoint');
- await assign(disjoint.userId, 'PrimarySpecialist', dan(1, 1));
- await assign(disjoint.userId, 'RequiredCoverage', dan(3, 3));
- const disjointRow = await row(disjoint.userId);
- expect(disjointRow).toMatchObject({ rangeCount: 2, eligibleUnitCount: 2 });
- expect(disjointRow.otherRanges).toEqual([dan(3, 3)]);
-
- const overlapping = await mkStudent('cov-overlap');
- await assign(overlapping.userId, 'PrimarySpecialist', dan(1, 2));
- await assign(overlapping.userId, 'RequiredCoverage', dan(2, 3));
- expect(await row(overlapping.userId)).toMatchObject({ rangeCount: 2, eligibleUnitCount: 3 }); // verse 2 counted once
-
- const multiBook = await mkStudent('cov-books');
- await assign(multiBook.userId, 'PrimarySpecialist', dan(1, 2));
- await assign(multiBook.userId, 'RequiredCoverage', num(1, 2));
- const multiBookRow = await row(multiBook.userId);
- expect(multiBookRow).toMatchObject({ rangeCount: 2, eligibleUnitCount: 4 });
- expect(multiBookRow.otherRanges).toEqual([num(1, 2)]);
-}, 30000);
 it('atomically rejects assignment writes after a student has become inactive',async()=>{
  const {student,season}=await setup('inactive-transaction');await app.db.prepare('UPDATE Users SET active=0 WHERE id=?').bind(student.userId).run();
  const db=app.db as unknown as D1Database,store=new Store(db),ctx={env:{DB:db},orgId:TEST_ORG,actor:{userId:'coach'},store} as unknown as RequestContext;
@@ -129,27 +117,6 @@ it('replays coach setup with exclusion-aware scope, assignments, difficulty, cov
     expect((await call(`${prefix}/activate`, 'POST')).status).toBe(400);
     expect((await call(`${prefix}/archive`, 'POST')).status).toBe(204);
     expect((await call(`${prefix}/close`, 'POST')).status).toBe(400);
-}, 30000);
-it('keeps difficulty out of assignment saves; only the difficulty endpoint moves it', async () => {
-    const { pack, season, student } = await setup('difficulty-ownership');
-    const prefix = `/seasons/${season.id}`;
-    // A difficulty value carried by an assignment save is ignored: the new
-    // membership keeps its Standard default instead of the smuggled value.
-    const assign = await call(`${prefix}/assignments`, 'POST', { studentUserId: student.userId, contentPackId: pack.id, type: 'PrimarySpecialist', range: passage, difficulty: 'Advanced' });
-    expect(assign.status).toBe(200);
-    expect((await assign.json() as { difficulty: string }).difficulty).toBe('Standard');
-    const listed = await (await call(`${prefix}/assignments`)).json() as { difficulty: string }[];
-    expect(listed.map(a => a.difficulty)).toEqual(['Standard']);
-    // The explicit coach endpoint is what moves it…
-    expect((await call(`${prefix}/students/${student.userId}/difficulty`, 'PUT', { difficulty: 'Foundation' })).status).toBe(200);
-    // …and a later assignment save — even one naming another difficulty —
-    // leaves the set value exactly where it was.
-    const again = await call(`${prefix}/assignments`, 'POST', { studentUserId: student.userId, contentPackId: pack.id, type: 'RequiredCoverage', range: passage, difficulty: 'Advanced' });
-    expect(again.status).toBe(200);
-    expect((await again.json() as { difficulty: string }).difficulty).toBe('Foundation');
-    const relisted = await (await call(`${prefix}/assignments`)).json() as { difficulty: string }[];
-    expect(relisted.length).toBe(2);
-    expect(relisted.every(a => a.difficulty === 'Foundation')).toBe(true);
 }, 30000);
 it('rolls back every season deletion statement when scoped cleanup fails', async () => {
     const { pack, season, student } = await setup('delete-season-rollback');

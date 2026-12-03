@@ -219,6 +219,34 @@ it('keeps proposer and approver separate: the Owner cannot review their own prop
   expect(await libRow('pbe-material', 'pbe-material-2035-36')).toBeNull();
 });
 
+it('blocks review by whoever last edited the draft, not just the original proposer', async () => {
+  // Content Manager proposes; the Owner rewrites the payload; the Owner may no longer approve it.
+  const created = await asContentManager('/pbe-materials/releases', validRelease('2036-37'));
+  const { id } = await created.json() as { id: string };
+  const edited = await call(`/pbe-materials/releases/${id}`, validRelease('2036-37'), 'PUT');
+  expect(edited.status).toBe(200);
+  const storedAfterEdit = JSON.parse((await libRow('pbe-material-proposal', id))!.data) as { proposedBy: string; lastEditedBy?: string };
+  expect(storedAfterEdit.lastEditedBy).toBeTruthy();
+  expect(storedAfterEdit.lastEditedBy).not.toBe(storedAfterEdit.proposedBy);
+  expect((await call(`/pbe-materials/releases/${id}/review`, { decision: 'approved' })).status).toBe(403);
+  expect((JSON.parse((await libRow('pbe-material-proposal', id))!.data) as { status: string }).status).toBe('draft');
+  expect(await libRow('pbe-material', 'pbe-material-2036-37')).toBeNull();
+
+  // Watcher-draft path: proposedBy is the synthetic 'nad-watcher'; an Owner who
+  // completes the draft becomes its last editor and still cannot approve it.
+  const watcherId = crypto.randomUUID();
+  const watcherProposal = { id: watcherId, yearLabel: '2037-38', status: 'draft', origin: 'watcher', proposedBy: 'nad-watcher', proposedAtUtc: new Date().toISOString(), material: validRelease('2037-38').material, reviewNote: 'watcher draft' };
+  await app.db.prepare("INSERT INTO Records(kind,id,org_id,data,revision) VALUES('pbe-material-proposal',?,?,?,1)").bind(watcherId, libraryOrg, JSON.stringify(watcherProposal)).run();
+  expect((await call(`/pbe-materials/releases/${watcherId}`, validRelease('2037-38'), 'PUT')).status).toBe(200);
+  expect((await call(`/pbe-materials/releases/${watcherId}/review`, { decision: 'approved' })).status).toBe(403);
+  expect(await libRow('pbe-material', 'pbe-material-2037-38')).toBeNull();
+
+  // Untouched draft: an Owner who neither proposed nor edited it can still approve.
+  const clean = await asContentManager('/pbe-materials/releases', validRelease('2038-39'));
+  const { id: cleanId } = await clean.json() as { id: string };
+  expect((await call(`/pbe-materials/releases/${cleanId}/review`, { decision: 'approved' })).status).toBe(200);
+});
+
 it('restricts review to the Owner: Admin and Student both get 403', async () => {
   // Drafted by the Content Manager so the Owner can still review it (proposer/approver separation).
   const created = await asContentManager('/pbe-materials/releases', validRelease('2033-34'));
@@ -380,6 +408,38 @@ it('drafts material proposals and news suggestions for new NAD PDFs, skips dupli
   // Watcher drafts stay drafts: students still cannot see the news suggestions.
   const feed = await asStudent('/pbe-news');
   expect(await feed.json()).toEqual([]);
+});
+
+it('skips off-origin watcher search results and re-validates articles at publish', async () => {
+  wpHandler = async request => {
+    if (request.url.includes('/wp-json/wp/v2/search')) return TestServiceResponse.json([
+      { id: 301, title: 'Off-origin result', url: 'https://phishing.example/pbe-news', type: 'post', subtype: 'post' },
+      { id: 302, title: 'Genuine NAD result', url: 'https://nadpbe.org/genuine-update/', type: 'post', subtype: 'post' },
+    ]) as unknown as TestResponse;
+    if (request.url.includes('/wp-json/wp/v2/media')) return TestServiceResponse.json([]) as unknown as TestResponse;
+    throw new Error(`Unexpected NAD URL: ${request.url}`);
+  };
+  const res = await call('/pbe-materials/watch', {});
+  expect(res.status).toBe(200);
+  const result = await res.json() as { newsDrafted: { sourceUrl: string }[] };
+  // The off-origin item is skipped entirely; only the NAD-origin one is drafted.
+  expect(result.newsDrafted.map(n => n.sourceUrl)).toEqual(['https://nadpbe.org/genuine-update/']);
+  const articles = await (await call('/pbe-news/articles')).json() as { sourceUrl: string | null }[];
+  expect(articles.some(a => a.sourceUrl === 'https://phishing.example/pbe-news')).toBe(false);
+
+  // Publish re-validation: a stored draft whose sourceUrl fails validation cannot go live.
+  const badId = 'watcher-bad-source-article';
+  const bad = {
+    id: badId, title: 'Draft with a bad source', summary: 'Summary.',
+    sections: [{ heading: 'Details', body: 'Body.' }],
+    articleType: 'announcement', keyPoints: [], linkedMaterials: [],
+    sourceUrl: 'javascript:alert(1)', sourceLabel: 'nadpbe.org',
+    status: 'draft', createdBy: 'nad-watcher',
+    createdAtUtc: '2026-01-01T00:00:00.000Z', updatedAtUtc: '2026-01-01T00:00:00.000Z',
+  };
+  await app.db.prepare("INSERT INTO Records(kind,id,org_id,data,revision) VALUES('pbe-news-article',?,?,?,1)").bind(badId, libraryOrg, JSON.stringify(bad)).run();
+  expect((await call(`/pbe-news/articles/${badId}/publish`, {})).status).toBe(400);
+  expect((JSON.parse((await libRow('pbe-news-article', badId))!.data) as { status: string }).status).toBe('draft');
 });
 
 it('returns 502 with a clear message when nadpbe.org is unreachable', async () => {

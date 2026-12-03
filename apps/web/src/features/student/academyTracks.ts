@@ -28,23 +28,16 @@ export type StudyModeCard = {
   mode: "Practice" | "Review" | "Simulation";
   title: string;
   description: string;
-  /** Per-format description when the mode's contract differs by format (Rehearse). */
-  descriptionByFormat?: Partial<Record<StudyFormat, string>>;
   ctaLabel: string;
   ctaTestId: string;
 };
-
-/** The description a mode card shows for the currently selected format. */
-export function studyModeCardDescription(card: StudyModeCard, format: StudyFormat): string {
-  return card.descriptionByFormat?.[format] ?? card.description;
-}
 
 export const STUDY_MODE_CARDS: StudyModeCard[] = [
   {
     track: "learner",
     mode: "Practice",
     title: "Learn",
-    description: "Learn your passage with memory games and drills.",
+    description: "Drill the assigned passage with memorization games.",
     ctaLabel: "Start today's drill",
     ctaTestId: "start-learn",
   },
@@ -52,7 +45,7 @@ export const STUDY_MODE_CARDS: StudyModeCard[] = [
     track: "review",
     mode: "Review",
     title: "Review",
-    description: "Passages you learned before, brought back before you forget them.",
+    description: "Revisit passages due for another pass — keep them from fading.",
     ctaLabel: "Start due reviews",
     ctaTestId: "start-review",
   },
@@ -60,11 +53,7 @@ export const STUDY_MODE_CARDS: StudyModeCard[] = [
     track: "rehearsal",
     mode: "Simulation",
     title: "Rehearse",
-    description: "Competition conditions — no aids. Like the real event.",
-    descriptionByFormat: {
-      Memory: "Competition conditions — no aids, typed answers only. Each answer is checked as you go.",
-      Pbe: "Competition conditions — no aids, timed answers, results at the end. Like the real event.",
-    },
+    description: "Competition conditions — no aids, timed answers, results at the end. Like the real event.",
     ctaLabel: "Start rehearsal",
     ctaTestId: "start-rehearse",
   },
@@ -74,51 +63,39 @@ export const STUDY_MODE_CARDS: StudyModeCard[] = [
 export function academyModeRules(track: AcademyTrackId, format: StudyFormat): string[] {
   if (track === "learner") {
     return format === "Pbe"
-      ? ["Reader help allowed", "Feedback right away", "Untimed"]
+      ? ["Read source with assistance", "Immediate feedback", "Untimed"]
       : ["Multiple choice", "Scripture reader", "Recitation panel"];
   }
   if (track === "review") {
     return format === "Pbe"
-      ? ["Due passages only", "Feedback right away", "Untimed", "No reader help"]
-      : ["Due passages only", "Feedback right away", "Untimed"];
+      ? ["Due passages only", "Immediate feedback", "Untimed", "No source aid in Review"]
+      : ["Due passages only", "Immediate feedback", "Untimed"];
   }
   return format === "Pbe"
     ? ["Shortened timed practice", "Answers freeze", "Feedback at end"]
-    : ["Typed answers only", "No reader", "No recitation", "Feedback as you go"];
+    : ["Typed answers only", "No reader", "No recitation"];
 }
 
-/**
- * Mode-specific session identity: the eyebrow and coaching copy above each session.
- * Rehearsal's feedback contract differs by format — Memory checks each answer
- * as you go, PBE holds results until the end — so Simulation framing is
- * format-specific. The default format is Memory because the only caller that
- * does not pass a format is the Memory session page.
- */
-export function studySessionFraming(
-  mode: "Practice" | "Review" | "Simulation",
-  format: StudyFormat = "Memory",
-): {
+/** Mode-specific session identity: the eyebrow and coaching copy above each session. */
+export function studySessionFraming(mode: "Practice" | "Review" | "Simulation"): {
   eyebrow: string;
   blurb: string;
 } {
   if (mode === "Review") {
     return {
       eyebrow: "Review · due practice",
-      blurb: "Passages you've learned before, coming back right when you're about to forget them.",
+      blurb: "Review is not a second assignment list — it only brings back passages when they are due for another pass.",
     };
   }
   if (mode === "Simulation") {
     return {
-      eyebrow: "Rehearse · challenge mode",
-      blurb:
-        format === "Pbe"
-          ? "Just like the real competition: answers are final, and you'll see how you did at the end."
-          : "Just like the real competition: answers are final — and each answer is checked as you go, so you see how you're doing right away.",
+      eyebrow: "Rehearse · exam mode",
+      blurb: "Competition conditions. Answers are final and feedback waits until the finish.",
     };
   }
   return {
     eyebrow: "Learn · coached practice",
-    blurb: "Help is part of learning. Use the reader and hints whenever you need them — your feedback will honestly show what you remembered on your own.",
+    blurb: "Assistance is part of learning. Use the aids when you need them — your feedback shows what was truly unaided.",
   };
 }
 
@@ -127,16 +104,15 @@ export const STUDY_BEHAVIOR_MATRIX: { behavior: string; learn: string; review: s
   { behavior: "Purpose", learn: "Build", review: "Protect", rehearse: "Perform" },
   { behavior: "Memory aids", learn: "All on", review: "Review set", rehearse: "None" },
   { behavior: "PBE feedback", learn: "Immediate", review: "Immediate", rehearse: "At end" },
-  { behavior: "Memory feedback", learn: "Immediate", review: "Immediate", rehearse: "As you go" },
   { behavior: "Timing", learn: "Untimed", review: "Untimed", rehearse: "Countdown" },
-  { behavior: "You need", learn: "Your season started", review: "Your season started + passages due", rehearse: "Your season started" },
+  { behavior: "Start gate", learn: "Active season", review: "Active season + due passages", rehearse: "Active season" },
 ];
 
 export const ACADEMY_TRACKS: Record<AcademyTrackId, AcademyTrack> = {
   learner: {
     id: "learner",
     label: "Learner",
-    description: "Learn your passage with memory games and drills.",
+    description: "Drill the assigned passage with memorization games.",
     ctaLabel: "Start today's deck",
     href: "/student/study",
     ctaTestId: "start-todays-deck",
@@ -144,9 +120,9 @@ export const ACADEMY_TRACKS: Record<AcademyTrackId, AcademyTrack> = {
   review: {
     id: "review",
     label: "Reviews",
-    description: "Passages due for another look, before they fade.",
+    description: "Revisit passages that are due for another pass.",
     ctaLabel: "Start due reviews",
-    href: "/student/study?mode=Review&format=Memory",
+    href: "/student/study?mode=Review",
     ctaTestId: "start-reviews",
   },
   rehearsal: {
@@ -208,18 +184,18 @@ export function canStartAcademyTrack(track: AcademyTrackId, progress?: AcademyPr
 export function academyUnavailableCopy(track: AcademyTrackId, progress?: AcademyProgress | null): string {
   if (track === "review") {
     if ((progress?.reviewDueCount ?? 0) > 0 && progress?.seasonStatus !== "Active") {
-      return "Review opens once your season starts.";
+      return "Reviews open when this season is Active.";
     }
-    return "Nothing is due for review right now.";
+    return "No passages are due for review.";
   }
   if (track === "rehearsal") {
-    return "Rehearse opens once your season starts.";
+    return "Rehearsal opens when this season is Active.";
   }
-  return "Learn opens once your season starts.";
+  return "Learner drill opens when this season is Active.";
 }
 
 const ACADEMY_ACTIVITY_NAMES: Record<string, string> = {
-  MissingWords: "Fill in the Blank",
+  MissingWords: "Missing Words",
   VerseBuilder: "Verse Builder",
   ReferenceMatch: "Reference Match",
   WhatComesNext: "What Comes Next",
@@ -228,20 +204,6 @@ const ACADEMY_ACTIVITY_NAMES: Record<string, string> = {
 
 export function academyActivityName(activityType: string): string {
   return ACADEMY_ACTIVITY_NAMES[activityType] ?? activityType;
-}
-
-/**
- * Activities answered from memory whose verbatim answer is exactly what the
- * Assigned Scripture reader displays (fill-in-the-blank passage, verse
- * building, what-comes-next). The reader must never be open when one of
- * these cards arrives: StudyPage hides it automatically on navigation.
- * Recognition activities (ReferenceMatch, TrueFalse) judge material already
- * in the prompt, so the reader may stay open for them; opening it still
- * marks the attempt as assisted, as it does for every activity.
- */
-const READER_RESTRICTED_ACTIVITIES = new Set(["MissingWords", "VerseBuilder", "WhatComesNext"]);
-export function readerRestrictedActivity(activityType: string): boolean {
-  return READER_RESTRICTED_ACTIVITIES.has(activityType);
 }
 
 export function academySessionSummaryCopy(summary: {

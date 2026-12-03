@@ -56,11 +56,8 @@
 .training-stats>.ds-panel.training-stat-link:focus-visible { outline:2px solid var(--er-teal);outline-offset:2px; }
 .training-section-heading { display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:16px; }.training-section-heading h2 { margin:0; }.training-section-heading a { color:var(--er-action-blue);font-size:var(--er-text-sm); }
 .training-student-link { display:flex;align-items:center;gap:12px;min-width:140px; }.training-table-mastery { display:flex;align-items:center;gap:12px; }.training-table-mastery progress { width:80px;height:6px; }
-/* The streak/last-practiced caption belongs to the phone progress rows;
-   the desktop table keeps its four columns unchanged. */
-.training-progress-activity { display:none; }
 .training-coach-actions { display:flex;justify-content:space-between;align-items:center;gap:24px;margin-top:24px; }.training-coach-actions .training-controls { display:flex;gap:12px;flex-wrap:wrap; }
-.training-attention { margin-bottom:24px; }.training-attention ul { list-style:none;margin:16px 0 0;padding:0;display:grid;gap:12px; }.training-attention li { display:flex;align-items:center;gap:12px; }.training-attention li p { margin:0; }.training-attention li .training-icon-tile { width:36px;height:36px;flex:0 0 36px; }.training-attention-link { display:flex;align-items:center;gap:12px;flex:1;color:inherit;text-decoration:none; }.training-attention-link:hover p { text-decoration:underline; }.training-attention-link:focus-visible { box-shadow:var(--er-focus);border-radius:8px; }
+.training-attention { margin-bottom:24px; }.training-attention ul { list-style:none;margin:16px 0 0;padding:0;display:grid;gap:12px; }.training-attention li { display:flex;align-items:center;gap:12px; }.training-attention li p { margin:0; }.training-attention li .training-icon-tile { width:36px;height:36px;flex:0 0 36px; }
 .training-attention-clear { margin:16px 0 0;color:var(--er-muted-ink); }
 .training-attention-footer { display:flex;justify-content:space-between;align-items:center;gap:12px 16px;flex-wrap:wrap;margin-top:16px;padding-top:12px;border-top:1px solid var(--er-border); }.training-attention-footer small { color:var(--er-muted-ink); }
 .training-your-training { display:flex;align-items:center;gap:16px;margin-top:24px; }.training-your-training>div { flex:1;min-width:0; }.training-your-training strong { display:block; }.training-your-training small { color:var(--er-muted-ink); }.training-your-training .training-icon-tile { width:36px;height:36px;flex:0 0 36px; }
@@ -77,13 +74,7 @@
 .training-coach .training-main { max-width:1232px; }.training-coach .training-workspace { flex:1; }
 .training-focused .training-main { max-width:810px; }
 .training-study-heading { margin-bottom:24px; }.training-study-heading>p { color:var(--er-muted-ink);font-size:var(--er-text-sm);margin-top:8px; }
-.training-session-progress { width:100%;height:10px;margin-top:20px;appearance:none;border:0;border-radius:999px;background:var(--er-border); }
-.training-session-progress::-webkit-progress-bar { background:var(--er-border);border-radius:999px; }
-.training-session-progress::-webkit-progress-value { background:var(--er-gold-fill);border-radius:999px; }
-.training-session-progress::-moz-progress-bar { background:var(--er-gold-fill);border-radius:999px; }
-/* Session card reference: the mockup's gold small-caps citation. The verse
-   itself stays calm; only the chrome gains the accent. */
-.study-card-reference { font-size:var(--er-text-sm);font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--er-warning-ink); }
+.training-session-progress { width:100%;height:6px;margin-top:20px; }
 .student-challenge [data-testid=challenge-prompt] { font:1.625rem/1.6 var(--er-font-reading);margin:28px 0;max-width:65ch; }
 .student-challenge [data-testid=submit-answer] { flex:1 1 100%; }
 .student-challenge [data-testid=challenge-feedback] { margin-top:20px; }
@@ -111,26 +102,8 @@
   .student-challenge [data-testid=challenge-prompt] { font-size:1.375rem; }
 }
 @media(max-width:600px) {
-  /* Student progress rows: identity line (avatar + name, review badge
-     right), passage on one line, one full-width mastery meter with the
-     caption inline, then the streak/last-practiced caption. Uniform
-     hairline rows — no label stacks, no floating 80px bar. */
   .training-progress-table,.training-progress-table tbody { display:block; }.training-progress-table thead { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%); }
-  .training-progress-table tr { display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:16px;padding:12px 0 14px;border-bottom:1px solid var(--er-border); }
-  .training-progress-table tbody tr:first-child { padding-top:2px; }
-  .training-progress-table tbody tr:last-child { border-bottom:0;padding-bottom:2px; }
-  .training-progress-table tbody tr:hover { background:transparent; }
-  .training-progress-table td { display:block;border:0;padding:0; }
-  .training-progress-table td:first-child { grid-column:1;grid-row:1; }
-  .training-progress-table td:nth-child(4) { grid-column:2;grid-row:1;justify-self:end;align-self:center; }
-  .training-progress-table td:nth-child(2) { grid-column:1/-1;grid-row:2;margin:5px 0 0 52px;color:var(--er-graphite);font-size:var(--er-text-sm); }
-  .training-progress-table td:nth-child(3) { grid-column:1/-1;grid-row:3;display:flex;flex-wrap:wrap;align-items:center;column-gap:12px;margin-top:10px; }
-  .training-progress-table .training-table-mastery { display:contents; }
-  .training-progress-table .training-table-mastery progress { order:1;flex:1 1 96px;width:auto;height:6px; }
-  .training-progress-table .training-table-mastery strong { order:2;font-size:var(--er-text-sm); }
-  .training-progress-table td:nth-child(3)>small { order:3;font-size:var(--er-text-xs);margin-left:-6px; }
-  .training-progress-table td:nth-child(3)>small::before { content:"· "; }
-  .training-progress-table .training-progress-activity { display:block;order:4;flex:1 0 100%;margin:7px 0 0;padding-left:52px;color:var(--er-muted-ink);font-size:var(--er-text-xs); }
+  .training-progress-table tr { display:grid;grid-template-columns:1fr 1fr;padding:16px 0;border-bottom:1px solid var(--er-border);gap:16px; }.training-progress-table td { display:block;border:0;padding:0; }.training-progress-table td:first-child,.training-progress-table td:nth-child(2) { grid-column:1/-1; }.training-progress-table td[data-label]::before { content:attr(data-label);display:block;color:var(--er-muted-ink);font-size:var(--er-text-xs);margin-bottom:8px; }.training-progress-table .training-table-mastery { flex-wrap:wrap; }
 }
 
 /* Long imported season names must wrap within the card at narrow widths. */

@@ -3,7 +3,7 @@ import { HttpError } from '../types';
 import { student, students } from './model';
 import { resolvePreference, type DayRecord, type PreferenceRecord } from '../training/store';
 import { levelForXp, XP_VALUES, type XpRecord } from '../training/xp';
-import { creditedDates, streakStatus } from '../training/streak';
+import { creditedDates, streakCount } from '../training/streak';
 import { addDays, resolveTrainingCalendar } from '../training/calendar';
 import { trainingNow } from '../training/clock';
 import { honorCatalog } from '../mastery/catalog';
@@ -62,20 +62,14 @@ export async function engagementOverview(ctx: RequestContext): Promise<Engagemen
       creditedDates(learner),
       questWeek(learner, calendar.weekStartLocalDate),
     ]);
-    // "This week" is the learner's calendar week (Mon–Sun, their zone) — the
-    // same window questWeek below and the leaderboard use. A trailing 7-day
-    // window disagreed with both (e.g. Sun+Mon XP counted 100 vs the board's 50).
-    const weekDays = Array.from({ length: 7 }, (_, i) => addDays(calendar.weekStartLocalDate, i));
+    const weekDays = Array.from({ length: 7 }, (_, i) => addDays(calendar.localDate, -i));
     const xpRec = xpById.get(`${ctx.orgId}:${s.userId}`)?.value ?? null;
     const xpThisWeek = weekDays.reduce((n, d) => n + (xpRec?.xpByDay[d] ?? 0), 0);
     const level = levelForXp(xpRec?.totalXp ?? 0);
     return {
       studentId: s.userId,
       name: s.displayName,
-      // streakStatus, not raw streakCount: anchored at an uncredited today,
-      // streakCount returns 0 for a paused streak the student still sees as
-      // preserved (Mon–Wed credited, Fri view: 0 here vs 3 on the student's HQ).
-      streak: streakStatus(credited, calendar.localDate).current,
+      streak: streakCount(credited, calendar.localDate),
       xpThisWeek,
       practiceDaysThisWeek: weekDays.filter(d => credited.has(d)).length,
       lastActiveAtUtc: pref?.value.lastEventAtUtc ?? null,
@@ -209,7 +203,14 @@ export async function studentSessionHistory(ctx: RequestContext, studentId: stri
   return { sessions: page, nextBefore: filtered.length > lim ? page.at(-1)?.completedAtUtc ?? null : null };
 }
 
-const csvCell = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+export const csvCell = (v: string | number | null | undefined) => {
+  let s = String(v ?? '');
+  // Formula-injection hardening: a cell starting with =, +, -, @ or a tab is
+  // prefixed with an apostrophe so spreadsheet apps treat it as text, never a
+  // formula (defense in depth — today's columns carry no free text).
+  if (/^[=+\-@\t]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+};
 
 /** Coach/admin-only CSV export of a student's full gamification history. No writes. */
 export async function studentExportCsv(ctx: RequestContext, studentId: string): Promise<string> {
@@ -224,22 +225,22 @@ export async function studentExportCsv(ctx: RequestContext, studentId: string): 
   const dayBySession = new Map(days.filter(d => d.credited).map(d => [d.sessionId, d]));
   const rooms = await completedRooms(learner, s.userId);
 
-  type Row = { date: string; type: string; mode: string; correct: string; attempted: string; xp: number; streak_day: string; achievement_earned: string };
+  type Row = { date: string; type: string; mode: string; correct: string; attempted: string; xp: number; streak_day: string; honor_earned: string };
   const rows: Row[] = [];
   for (const d of days.filter(d => d.credited))
-    rows.push({ date: d.localDate, type: 'credited_day', mode: '', correct: '', attempted: '', xp: XP_VALUES.dayCredited, streak_day: 'true', achievement_earned: '' });
+    rows.push({ date: d.localDate, type: 'credited_day', mode: '', correct: '', attempted: '', xp: XP_VALUES.dayCredited, streak_day: 'true', honor_earned: '' });
   for (const x of sessions.filter(x => x.status === 'Completed'))
-    rows.push({ date: (x.completedAtUtc ?? '').slice(0, 10), type: 'session', mode: `Memory ${x.mode}`, correct: String(x.recap?.correct ?? ''), attempted: String(x.recap?.attempted ?? x.attempts.length), xp: x.training?.xpEarned ?? 0, streak_day: dayBySession.has(x.id) ? 'true' : '', achievement_earned: '' });
+    rows.push({ date: (x.completedAtUtc ?? '').slice(0, 10), type: 'session', mode: `Memory ${x.mode}`, correct: String(x.recap?.correct ?? ''), attempted: String(x.recap?.attempted ?? x.attempts.length), xp: x.training?.xpEarned ?? 0, streak_day: dayBySession.has(x.id) ? 'true' : '', honor_earned: '' });
   for (const x of pbeSessions.filter(x => x.status === 'Completed'))
-    rows.push({ date: (x.completedAtUtc ?? '').slice(0, 10), type: 'session', mode: `PBE ${x.mode}`, correct: '', attempted: String(x.attempts.length), xp: x.xpEarned ?? 0, streak_day: dayBySession.has(x.id) ? 'true' : '', achievement_earned: '' });
+    rows.push({ date: (x.completedAtUtc ?? '').slice(0, 10), type: 'session', mode: `PBE ${x.mode}`, correct: '', attempted: String(x.attempts.length), xp: x.xpEarned ?? 0, streak_day: dayBySession.has(x.id) ? 'true' : '', honor_earned: '' });
   for (const r of rooms)
-    rows.push({ date: (r.completedAtUtc ?? '').slice(0, 10), type: 'team_room', mode: `Team ${r.format === 'Pbe' ? 'PBE' : 'Arcade'}`, correct: '', attempted: String(r.questionsAnswered), xp: r.xpEarned, streak_day: dayBySession.has(`room:${r.roomId}`) ? 'true' : '', achievement_earned: '' });
+    rows.push({ date: (r.completedAtUtc ?? '').slice(0, 10), type: 'team_room', mode: `Team ${r.format === 'Pbe' ? 'PBE' : 'Arcade'}`, correct: '', attempted: String(r.questionsAnswered), xp: r.xpEarned, streak_day: dayBySession.has(`room:${r.roomId}`) ? 'true' : '', honor_earned: '' });
   for (const h of honors)
-    rows.push({ date: h.earnedAtUtc.slice(0, 10), type: 'achievement', mode: '', correct: '', attempted: '', xp: XP_VALUES.profileHonor, streak_day: '', achievement_earned: honorTitles.get(h.key) ?? h.key });
+    rows.push({ date: h.earnedAtUtc.slice(0, 10), type: 'honor', mode: '', correct: '', attempted: '', xp: XP_VALUES.profileHonor, streak_day: '', honor_earned: honorTitles.get(h.key) ?? h.key });
   for (const b of badges)
-    rows.push({ date: b.earnedAtUtc.slice(0, 10), type: 'milestone', mode: '', correct: '', attempted: '', xp: XP_VALUES.soloMilestone, streak_day: '', achievement_earned: b.title });
+    rows.push({ date: b.earnedAtUtc.slice(0, 10), type: 'milestone', mode: '', correct: '', attempted: '', xp: XP_VALUES.soloMilestone, streak_day: '', honor_earned: b.title });
 
   rows.sort((a, b) => b.date.localeCompare(a.date) || a.type.localeCompare(b.type));
-  const header = 'date,type,mode,correct,attempted,xp,streak_day,achievement_earned';
-  return [header, ...rows.map(r => [r.date, r.type, r.mode, r.correct, r.attempted, r.xp, r.streak_day, r.achievement_earned].map(csvCell).join(','))].join('\n') + '\n';
+  const header = 'date,type,mode,correct,attempted,xp,streak_day,honor_earned';
+  return [header, ...rows.map(r => [r.date, r.type, r.mode, r.correct, r.attempted, r.xp, r.streak_day, r.honor_earned].map(csvCell).join(','))].join('\n') + '\n';
 }

@@ -3,10 +3,9 @@ import { body, HttpError, json } from '../types';
 import { honorCatalog, honorId, isHonorKey, ruleVersionFor } from './catalog';
 import type { HonorUnlock, ProfileSelection } from './catalog';
 import { characterFields, defaultCharacter, defaultShareOptions, portraitIdentity, validateCharacterSave } from './character';
-import type { AvatarKind, CharacterAppearance } from '../../../shared/profileCharacter';
 import { lockedCosmetics, unlockedCosmetics } from '../training/cosmetics';
-import type { AssignmentNotification, TeamPracticeNotification } from '../application/notifications';
-import { anyNotificationSummary } from '../application/notifications';
+import type { AssignmentNotification } from '../application/notifications';
+import { notificationSummary } from '../application/notifications';
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function validUnlock(award: HonorUnlock | undefined, orgId: string, userId: string, key: string, eligible=false) {
   return !!award && isHonorKey(key) && award.userId === userId && award.key === key && award.ruleVersion === ruleVersionFor(key) && (!key.startsWith('simulation:') || eligible) && award.id === honorId(orgId, userId, key) && Number.isFinite(Date.parse(award.earnedAtUtc));
@@ -33,50 +32,18 @@ function selection(ctx: RequestContext, key: ProfileSelection['honorKey']): Prof
   return { id: ctx.actor.userId, userId: ctx.actor.userId, honorKey: key, unlockId: key === null ? null : honorId(ctx.orgId, ctx.actor.userId, key), ruleVersion: key === null ? null : ruleVersionFor(key) };
 }
 
-export type ProfileIdentityRow = { userId: string; avatarHonorKey: string | null; avatarKind: AvatarKind; character: CharacterAppearance | null };
-/**
- * Batch portrait identities for a set of users in this org — the exact data
- * `/api/v1/profile/identities` returns (selected honor avatar validated
- * against its unlock; character = head appearance only, never the full
- * profile). One query, primary-key probes only. Shared with the leaderboards,
- * which attach each member's selected profile image to their board entry.
- */
-export async function profileIdentities(ctx: RequestContext, ids: string[]): Promise<ProfileIdentityRow[]> {
-  if (!ids.length) return [];
-  const rows = await ctx.env.DB.prepare(`SELECT u.id,p.data AS profile,c.data AS character,a.data AS award,${eligibilitySql('a')} AS eligible FROM json_each(?) requested
-      JOIN Users u ON u.id=requested.value AND u.org_id=? AND u.active=1
-      LEFT JOIN Records p ON p.kind='user-profile' AND p.id=u.id AND p.org_id=u.org_id AND p.owner_id=u.id
-      LEFT JOIN Records c ON c.kind='profile-character' AND c.id=u.id AND c.org_id=u.org_id AND c.owner_id=u.id
-      LEFT JOIN Records a ON a.kind='mastery-honor' AND a.id=json_extract(p.data,'$.unlockId') AND a.org_id=u.org_id`).bind(JSON.stringify(ids), ctx.orgId).all<{ id: string; profile: string | null; character: string | null; award: string | null; eligible: number }>();
-  const found = new Map(rows.results.map(row => {
-    const p = row.profile ? JSON.parse(row.profile) as ProfileSelection : null, a = row.award ? JSON.parse(row.award) as HonorUnlock : undefined;
-    const avatarHonorKey = p?.userId === row.id && p.ruleVersion === ruleVersionFor(p.honorKey ?? '') && p.honorKey && p.unlockId === honorId(ctx.orgId, row.id, p.honorKey) && validUnlock(a, ctx.orgId, row.id, p.honorKey, !!row.eligible) ? p.honorKey : null;
-    return [row.id, { userId: row.id, avatarHonorKey, ...portraitIdentity(row.character ? JSON.parse(row.character) : null, row.id, avatarHonorKey) }] as const;
-  }));
-  return ids.flatMap(id => found.has(id) ? [found.get(id)!] : []);
-}
-
 export async function handleProfile(ctx: RequestContext): Promise<Response | null> {
   if (ctx.path === '/api/v1/profile/me' && ctx.request.method === 'GET') return json(await selfProfile(ctx));
   if (ctx.path === '/api/v1/profile/me/notifications' && ctx.request.method === 'GET') {
     const rows = await ctx.env.DB.prepare("SELECT data FROM Records WHERE kind='notification' AND org_id=? AND owner_id=? ORDER BY json_extract(data,'$.createdAtUtc') DESC LIMIT 50").bind(ctx.orgId, ctx.actor.userId).all<{ data: string }>();
     const notifications = rows.results.map(row => {
-      const notification = JSON.parse(row.data) as AssignmentNotification | TeamPracticeNotification;
-      return { ...notification, summary: anyNotificationSummary(notification) };
+      const notification = JSON.parse(row.data) as AssignmentNotification;
+      return { ...notification, summary: notificationSummary(notification) };
     });
     return json({ notifications, unreadCount: notifications.filter(n => !n.readAtUtc).length });
   }
   if (ctx.path === '/api/v1/profile/me/notifications/read' && ctx.request.method === 'POST') {
-    // A body of { id } marks just that notification (the bell marks an item
-    // read when its link is followed); no body keeps the original
-    // mark-everything behavior for the "Mark all read" action.
-    const input = await body<{ id?: unknown }>(ctx.request, 1024).catch(() => null);
     const readAtUtc = new Date().toISOString();
-    if (input && typeof input.id === 'string' && input.id) {
-      await ctx.env.DB.prepare("UPDATE Records SET data=json_set(data,'$.readAtUtc',?) WHERE kind='notification' AND org_id=? AND owner_id=? AND id=? AND json_extract(data,'$.readAtUtc') IS NULL").bind(readAtUtc, ctx.orgId, ctx.actor.userId, input.id).run();
-      const remaining = await ctx.env.DB.prepare("SELECT COUNT(*) AS count FROM Records WHERE kind='notification' AND org_id=? AND owner_id=? AND json_extract(data,'$.readAtUtc') IS NULL").bind(ctx.orgId, ctx.actor.userId).first<{ count: number }>();
-      return json({ unreadCount: remaining?.count ?? 0 });
-    }
     await ctx.env.DB.prepare("UPDATE Records SET data=json_set(data,'$.readAtUtc',?) WHERE kind='notification' AND org_id=? AND owner_id=? AND json_extract(data,'$.readAtUtc') IS NULL").bind(readAtUtc, ctx.orgId, ctx.actor.userId).run();
     return json({ unreadCount: 0 });
   }
@@ -96,11 +63,11 @@ export async function handleProfile(ctx: RequestContext): Promise<Response | nul
   }
   if (ctx.path === '/api/v1/profile/me/avatar' && ctx.request.method === 'PUT') {
     const input = await body<{ honorKey: unknown }>(ctx.request, 1024);
-    if (!input || typeof input !== 'object' || !('honorKey' in input) || input.honorKey !== null && !isHonorKey(input.honorKey)) throw new HttpError(400, 'Choose a recognized Achievement patch or reset to initials.');
+    if (!input || typeof input !== 'object' || !('honorKey' in input) || input.honorKey !== null && !isHonorKey(input.honorKey)) throw new HttpError(400, 'Choose a recognized Honor or reset to initials.');
     const key = input.honorKey;
     if (key !== null) {
       const award = (await profileAwards(ctx)).find(r=>r.value.key===key);
-      if (!validUnlock(award?.value, ctx.orgId, ctx.actor.userId, key,award?.eligible)) throw new HttpError(403, 'Earn this Achievement patch before using it as your profile image.');
+      if (!validUnlock(award?.value, ctx.orgId, ctx.actor.userId, key,award?.eligible)) throw new HttpError(403, 'Earn this mastery Honor before using it as your profile image.');
     }
     const value = selection(ctx, key), avatarKind = key ? 'honor' : 'initials', operationId = crypto.randomUUID();
     const defaults = { userId: ctx.actor.userId, avatarKind, character: defaultCharacter(), shareOptions: defaultShareOptions(), sharePatches: [], operationId };
@@ -118,7 +85,17 @@ export async function handleProfile(ctx: RequestContext): Promise<Response | nul
     if (ids.length > 50) throw new HttpError(400, 'Request at most 50 unique identities.');
     if (!ids.length) return json([]);
     // IDs use exact primary-key probes; no profile/award history scan or personal-field expansion.
-    return json(await profileIdentities(ctx, ids));
+    const rows = await ctx.env.DB.prepare(`SELECT u.id,p.data AS profile,c.data AS character,a.data AS award,${eligibilitySql('a')} AS eligible FROM json_each(?) requested
+      JOIN Users u ON u.id=requested.value AND u.org_id=? AND u.active=1
+      LEFT JOIN Records p ON p.kind='user-profile' AND p.id=u.id AND p.org_id=u.org_id AND p.owner_id=u.id
+      LEFT JOIN Records c ON c.kind='profile-character' AND c.id=u.id AND c.org_id=u.org_id AND c.owner_id=u.id
+      LEFT JOIN Records a ON a.kind='mastery-honor' AND a.id=json_extract(p.data,'$.unlockId') AND a.org_id=u.org_id`).bind(JSON.stringify(ids), ctx.orgId).all<{ id: string; profile: string | null; character: string | null; award: string | null; eligible:number }>();
+    const found = new Map(rows.results.map(row => {
+      const p = row.profile ? JSON.parse(row.profile) as ProfileSelection : null, a = row.award ? JSON.parse(row.award) as HonorUnlock : undefined;
+      const avatarHonorKey = p?.userId === row.id && p.ruleVersion === ruleVersionFor(p.honorKey??'') && p.honorKey && p.unlockId === honorId(ctx.orgId, row.id, p.honorKey) && validUnlock(a, ctx.orgId, row.id, p.honorKey,!!row.eligible) ? p.honorKey : null;
+      return [row.id, { userId: row.id, avatarHonorKey, ...portraitIdentity(row.character ? JSON.parse(row.character) : null, row.id, avatarHonorKey) }];
+    }));
+    return json(ids.flatMap(id => found.has(id) ? [found.get(id)!] : []));
   }
   return null;
 }

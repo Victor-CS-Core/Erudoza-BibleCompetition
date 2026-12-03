@@ -10,7 +10,7 @@ import { notebook } from './application/notebook';
 import { atomic, contains, deletion, difficulty, editable, effectiveSources, fail, id, memberId, range, scopeDto, scopePacks, scopeSources, seasonSummaries, student, students, learner, requireLearner, studentAssignments, validatePackRanges } from './application/model';
 import type { Assignment, Membership, Pack, Scope, Season } from './application/model';
 import { buildAssignmentNotification } from './application/notifications';
-import { leaderboard, seasonLeaderboard } from './training/social';
+import { leaderboard } from './training/social';
 import { studentDashboard } from './application/student-dashboard';
 import { engagementOverview, studentExportCsv, studentSessionHistory } from './application/engagement';
 import { buildRoomRecap } from './practice/room-history';
@@ -36,13 +36,6 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         await requireLearner(ctx);
         return json(await leaderboard(ctx, new URL(request.url)));
     }
-    // Season-scoped leaderboard: membership, privacy and ranking are scoped
-    // by the handler (season members only; students see opt-in teammates).
-    const seasonBoardMatch = path.match(/^\/seasons\/([^/]+)\/leaderboard$/);
-    if (seasonBoardMatch && method === 'GET') {
-        await requireLearner(ctx);
-        return json(await seasonLeaderboard(ctx, seasonBoardMatch[1], new URL(request.url)));
-    }
     // Completed-room recap for the requesting member; 404 unless they were in the room, 409 unless completed.
     const roomRecapMatch = path.match(/^\/practice\/rooms\/([a-f0-9-]{36})\/recap$/i);
     if (roomRecapMatch && method === 'GET') {
@@ -63,6 +56,8 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         const s = await store.require<Season>('season', seasonMatch[1], orgId);
         if (!seasonMatch[2])
             return json(await mapSeason(ctx, s.value));
+        if (ctx.actor.kind !== 'Student')
+            admin(ctx.actor);
         const list = await store.list<Assignment>('assignment', orgId, { seasonId: s.value.id, ...(ctx.actor.kind === 'Student' ? { ownerId: ctx.actor.userId } : {}) });
         const usersById = new Map((await students(ctx)).map(u => [u.userId, u]));
         const memberships = new Map((await store.list<Membership>('membership', orgId, { seasonId: s.value.id })).map(m => [m.studentUserId ?? m.userId, m]));
@@ -78,7 +73,7 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         return libraryResult;
     // Learner-scoped personal assignment routes authorize themselves with requireLearner;
     // they must run before the blanket admin gate so students are not rejected outright.
-    const personalSeason = !!seasonMatch && (seasonMatch[2] === '/my-assignments' || seasonMatch[2] === '/my-difficulty' || /^\/my-assignments\/[^/]+$/.test(seasonMatch[2]));
+    const personalSeason = !!seasonMatch && (seasonMatch[2] === '/my-assignments' || /^\/my-assignments\/[^/]+$/.test(seasonMatch[2]));
     if (!personalSeason) admin(ctx.actor);
     if(seasonMatch&&/^\/pbe-cooperation(?:\/(?:continue|students))?$/.test(seasonMatch[2])){
         const seasonId=seasonMatch[1],suffix=seasonMatch[2];
@@ -107,7 +102,7 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         await assertStorageCapacity(ctx, 'students');
         await administrationBudget(ctx, true);
         const userId = id(), password = await hashUserPassword(ctx.env, orgId, userId, input.password);
-        await atomic(ctx, 'student.create', [storageCapacityGuard(ctx, 'students'), ctx.env.DB.prepare("INSERT INTO Users(id,org_id,user_name,display_name,kind,role,password_hash,credential_version,created_at) VALUES(?,?,?,?,'Student','Student',?,?,?)").bind(userId, orgId, userName, displayName, password, id(), Date.now())]);
+        await atomic(ctx, 'student.create', [storageCapacityGuard(ctx, 'students'), ctx.env.DB.prepare("INSERT INTO Users(id,org_id,user_name,display_name,kind,role,password_hash,credential_version) VALUES(?,?,?,?,'Student','Student',?,?)").bind(userId, orgId, userName, displayName, password, id())]);
         return json({ userId, userName, displayName, email: null, isActive: true }, 201);
     }
     const studentMatch = path.match(/^\/students\/([^/]+)\/(password|state)$/);
@@ -172,13 +167,20 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         // then wipe after the D1 delete succeeds. A failed revision guard
         // therefore never orphans object storage, and a failed wipe never
         // blocks the season delete — wipeSeasonObjects logs and swallows.
+        // The wipe-pending tombstone rides the same batch as its LAST
+        // statement (after the season sweep above, so the sweep cannot remove
+        // it) and is cleared below only when every wipe succeeds; otherwise
+        // the scheduled handler keeps draining it (see practice/wipe.ts).
         const roomIds = await listSeasonRoomIds(ctx.env, orgId, seasonId);
         await atomic(ctx, 'season.delete', [
             ctx.env.DB.prepare('DELETE FROM PracticeRoomComponents WHERE org_id=? AND season_id=?').bind(orgId, seasonId),
             ctx.env.DB.prepare('DELETE FROM Records WHERE org_id=? AND season_id=?').bind(orgId, seasonId),
             deletion(ctx, 'season', seasonId),
+            store.insertion('season-wipe-pending', seasonId, orgId, { orgId, seasonId, roomIds }, { seasonId }),
         ], [guard]);
-        await wipeSeasonObjects(ctx.env, orgId, seasonId, roomIds);
+        const tally = await wipeSeasonObjects(ctx.env, orgId, seasonId, roomIds);
+        if (tally.failed === 0)
+            await store.remove('season-wipe-pending', seasonId, orgId);
         return noContent();
     }
     const updateSeason = () => store.update('season', seasonId, orgId, s, saved.revision);
@@ -237,12 +239,7 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
     if (personal) await requireLearner(ctx);
     if (personal && method === 'GET') {
         const membership = await store.get<Membership>('membership',memberId(seasonId,ctx.actor.userId),orgId);
-        const assignments = await store.list<Assignment>('assignment',orgId,{seasonId,ownerId:ctx.actor.userId});
-        // verseCount = the assignment range's true verse total from the season
-        // scope sources, so the HQ "X of Y verses strong or mastered" line can
-        // divide by the whole assignment instead of only the practiced rows.
-        const scopeSources = assignments.length ? await effectiveSources(ctx, seasonId) : [];
-        return json(assignments.map(a=>({...a,studentDisplayName:ctx.actor.displayName,difficulty:membership?.value.difficulty??'Standard',verseCount:new Set(scopeSources.filter(s=>s.contentPackId===a.contentPackId && contains(a,s)).map(s=>s.knowledgeUnitId ?? s.id)).size})));
+        return json((await store.list<Assignment>('assignment',orgId,{seasonId,ownerId:ctx.actor.userId})).map(a=>({...a,studentDisplayName:ctx.actor.displayName,difficulty:membership?.value.difficulty??'Standard'})));
     }
     const personalDelete=suffix.match(/^\/my-assignments\/([^/]+)$/);
     if (personalDelete && method === 'DELETE') {
@@ -259,6 +256,7 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
             contentPackId: string;
             range: unknown;
             type: string;
+            difficulty?: string;
         }>(request, 8192);
         if(personal && input.studentUserId !== undefined) return fail('Personal assignments derive the learner from your account.');
         const user = personal ? await learner(ctx,ctx.actor.userId) : await student(ctx,input.studentUserId);
@@ -270,12 +268,7 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         await validatePackRanges(ctx, [{contentPackId:p.value.id,includes:[r],excludes:[]}]);
         if (!(await effectiveSources(ctx, seasonId)).some(u => u.contentPackId === p.value.id && contains(r, u)))
             return fail('This assignment has no available passages inside the season scope.');
-        // Difficulty is a per-student season setting, changed only through the
-        // dedicated difficulty endpoints — an assignment save must never move
-        // it as a side effect. The membership row is still created here (with
-        // the Standard default) because assigning is what joins a student to
-        // the season; an existing difficulty is preserved verbatim.
-        const mid = memberId(seasonId, user.userId), old = await store.get<Membership>('membership', mid, orgId), d = old?.value.difficulty ?? 'Standard';
+        const mid = memberId(seasonId, user.userId), old = await store.get<Membership>('membership', mid, orgId), d = input.difficulty === undefined ? old?.value.difficulty ?? 'Standard' : difficulty(input.difficulty);
         const membership: Membership = { id: mid, seasonId, userId: user.userId, studentUserId: user.userId, difficulty: d };
         const a: Assignment = { id: id(), seasonId, studentUserId: user.userId, contentPackId: p.value.id, type: input.type, ...r, createdAtUtc: new Date().toISOString() };
         if (!personal && ['Draft', 'ContentReady'].includes(s.status))
@@ -295,23 +288,6 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
             return fail('Assign this student to the season before setting difficulty.');
         const mid = memberId(seasonId, diff[1]), old = await store.get<Membership>('membership', mid, orgId), m: Membership = { id: mid, seasonId, userId: diff[1], studentUserId: diff[1], difficulty: d };
         await atomic(ctx, 'season.student-difficulty', [old ? store.update('membership', mid, orgId, m, old.revision) : store.insertion('membership', mid, orgId, m, { seasonId, ownerId: diff[1] }), updateSeason()], [guard]);
-        return json({ difficulty: d });
-    }
-    if (suffix === '/my-difficulty' && method === 'PUT') {
-        // The learner's own difficulty control: the explicit counterpart to
-        // the coach endpoint above, scoped to the caller's own membership.
-        // Like the coach rule, an assignment must exist first (assigning is
-        // what creates the membership this setting lives on).
-        editable(s);
-        await requireLearner(ctx);
-        const me = await learner(ctx, ctx.actor.userId);
-        const input = await body<{
-            difficulty: string;
-        }>(request, 4096), d = difficulty(input.difficulty);
-        if (!(await store.list<Assignment>('assignment', orgId, { seasonId, ownerId: me.userId })).length)
-            return fail('Assign yourself to the season before setting difficulty.');
-        const mid = memberId(seasonId, me.userId), old = await store.get<Membership>('membership', mid, orgId), m: Membership = { id: mid, seasonId, userId: me.userId, studentUserId: me.userId, difficulty: d };
-        await atomic(ctx, 'season.my-difficulty', [old ? store.update('membership', mid, orgId, m, old.revision) : store.insertion('membership', mid, orgId, m, { seasonId, ownerId: me.userId })], [guard, { kind: '@active-learner', id: me.userId, revision: 0 }]);
         return json({ difficulty: d });
     }
     const assignmentMatch = suffix.match(/^\/assignments\/([^/]+)(\/passage)?$/);
