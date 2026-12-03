@@ -1,45 +1,40 @@
 import { Button, LinkButton, LoadingState, Notice, PageHeader, Panel } from "../components/ui";
 import { Navigate, createBrowserRouter, useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { Suspense, type ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { LoginPage } from "../features/auth/LoginPage";
 import { CoachOnboardingPage } from "../features/auth/CoachOnboardingPage";
 import { LandingPage } from "../features/marketing/LandingPage";
 import { AppShell } from "../layouts/AppShell";
 import { RouteProblemPage } from "./RouteProblemPage";
-import { isMasterAdminEmail } from "../api/controlCenter";
-import { lazyPage } from "./lazyPage";
 // Route pages below are lazy-loaded so visitors only download the pages they
 // actually open. Landing/login/onboarding stay in the main bundle for first paint.
-const AdminHomePage = lazyPage(() => import("../features/admin/AdminHomePage").then(m => ({ default: m.AdminHomePage })));
-const SeasonWizardPage = lazyPage(() => import("../features/admin/SeasonWizardPage").then(m => ({ default: m.SeasonWizardPage })));
-const ContentPage = lazyPage(() => import("../features/admin/ContentPage").then(m => ({ default: m.ContentPage })));
-const AssignmentsPage = lazyPage(() => import("../features/admin/SimpleAdminPages").then(m => ({ default: m.AssignmentsPage })));
-const SeasonsListPage = lazyPage(() => import("../features/admin/SimpleAdminPages").then(m => ({ default: m.SeasonsListPage })));
-const StudentsPage = lazyPage(() => import("../features/admin/SimpleAdminPages").then(m => ({ default: m.StudentsPage })));
-const CoachesPage = lazyPage(() => import("../features/admin/CoachesPage").then(m => ({ default: m.CoachesPage })));
-const MaterialsPage = lazyPage(() => import("../features/admin/MaterialsPage").then(m => ({ default: m.MaterialsPage })));
-const ControlCenterPage = lazyPage(() => import("../features/admin/ControlCenterPage"));
-const NewsPage = lazyPage(() => import("../features/news/NewsPage").then(m => ({ default: m.NewsPage })));
-const PrivacyPage = lazyPage(() => import("../features/legal/PrivacyPage").then(m => ({ default: m.PrivacyPage })));
-const TermsPage = lazyPage(() => import("../features/legal/TermsPage").then(m => ({ default: m.TermsPage })));
-const ProgressPage = lazyPage(() => import("../features/student/ProgressPage").then(m => ({ default: m.ProgressPage })));
-const HonorsPage = lazyPage(() => import("../features/student/HonorsPage").then(m => ({ default: m.HonorsPage })));
-const MyAssignmentsPage = lazyPage(() => import("../features/student/MyAssignmentsPage").then(m => ({ default: m.MyAssignmentsPage })));
-const StudentHomePage = lazyPage(() => import("../features/student/StudentHomePage").then(m => ({ default: m.StudentHomePage })));
-const SeasonLeaderboardPage = lazyPage(() => import("../features/student/SeasonLeaderboardPage").then(m => ({ default: m.SeasonLeaderboardPage })));
-const ProfilePage = lazyPage(() => import("../features/profile/ProfilePage").then(m => ({ default: m.ProfilePage })));
-const SessionRecapPage = lazyPage(() => import("../features/student/SessionRecapPage").then(m => ({ default: m.SessionRecapPage })));
-const RoomRecapPage = lazyPage(() => import("../features/practice/RoomRecapPage").then(m => ({ default: m.RoomRecapPage })));
-const StudyPage = lazyPage(() => import("../features/student/StudyPage").then(m => ({ default: m.StudyPage })));
-const DesignSystemPage = lazyPage(() => import("../components/design-system/DesignSystemPage").then(m => ({ default: m.DesignSystemPage })));
-const WikiPage = lazyPage(() => import("../features/wiki/WikiPage").then(m => ({ default: m.WikiPage })));
+const AdminHomePage = lazy(() => import("../features/admin/AdminHomePage").then(m => ({ default: m.AdminHomePage })));
+const SeasonWizardPage = lazy(() => import("../features/admin/SeasonWizardPage").then(m => ({ default: m.SeasonWizardPage })));
+const ContentPage = lazy(() => import("../features/admin/ContentPage").then(m => ({ default: m.ContentPage })));
+const AssignmentsPage = lazy(() => import("../features/admin/SimpleAdminPages").then(m => ({ default: m.AssignmentsPage })));
+const SeasonsListPage = lazy(() => import("../features/admin/SimpleAdminPages").then(m => ({ default: m.SeasonsListPage })));
+const StudentsPage = lazy(() => import("../features/admin/SimpleAdminPages").then(m => ({ default: m.StudentsPage })));
+const CoachesPage = lazy(() => import("../features/admin/CoachesPage").then(m => ({ default: m.CoachesPage })));
+const MaterialsPage = lazy(() => import("../features/admin/MaterialsPage").then(m => ({ default: m.MaterialsPage })));
+const NewsPage = lazy(() => import("../features/news/NewsPage").then(m => ({ default: m.NewsPage })));
+const PrivacyPage = lazy(() => import("../features/legal/PrivacyPage").then(m => ({ default: m.PrivacyPage })));
+const TermsPage = lazy(() => import("../features/legal/TermsPage").then(m => ({ default: m.TermsPage })));
+const ProgressPage = lazy(() => import("../features/student/ProgressPage").then(m => ({ default: m.ProgressPage })));
+const MyAssignmentsPage = lazy(() => import("../features/student/MyAssignmentsPage").then(m => ({ default: m.MyAssignmentsPage })));
+const StudentHomePage = lazy(() => import("../features/student/StudentHomePage").then(m => ({ default: m.StudentHomePage })));
+const ProfilePage = lazy(() => import("../features/profile/ProfilePage").then(m => ({ default: m.ProfilePage })));
+const SessionRecapPage = lazy(() => import("../features/student/SessionRecapPage").then(m => ({ default: m.SessionRecapPage })));
+const RoomRecapPage = lazy(() => import("../features/practice/RoomRecapPage").then(m => ({ default: m.RoomRecapPage })));
+const StudyPage = lazy(() => import("../features/student/StudyPage").then(m => ({ default: m.StudyPage })));
+const DesignSystemPage = lazy(() => import("../components/design-system/DesignSystemPage").then(m => ({ default: m.DesignSystemPage })));
+const WikiPage = lazy(() => import("../features/wiki/WikiPage").then(m => ({ default: m.WikiPage })));
 /** Suspense boundary for a lazily-loaded route page. */
 function LazyPage({ label, children }: { label: string; children: ReactNode }) {
   return <Suspense fallback={<LoadingState label={label} />}>{children}</Suspense>;
 }
-const DisputeQueue = lazyPage(() => import("../features/practice/DisputeQueue").then(module=>({default:module.DisputeQueue})));
-const PracticePage = lazyPage(() => import("../features/practice/PracticePage").then(module => ({ default: module.PracticePage })));
+const DisputeQueue = lazy(() => import("../features/practice/DisputeQueue").then(module=>({default:module.DisputeQueue})));
+const PracticePage = lazy(() => import("../features/practice/PracticePage").then(module => ({ default: module.PracticePage })));
 function PracticeRoute() {
   return <Suspense fallback={<LoadingState label="Loading Team Practice…" />}><PracticePage /></Suspense>;
 }
@@ -79,16 +74,6 @@ function Restricted({ children }: { children: ReactNode }) {
 /** /admin/materials and /admin/news are Owner + Content Manager only. Regular
  *  Admins render this access-denied state instead; the worker 403 is the real
  *  enforcement, never just the hidden link. */
-/** The Control Center is app-wide and opens for the master admin account
- *  only. The server enforces the same rule on every control-center endpoint;
- *  this gate only shapes the experience. */
-export function MasterAdminGate({ children }: { children: ReactNode }) {
-  const { me, loading } = useAuth();
-  if (loading) return <main className="training-main"><LoadingState label="Checking access…" /></main>;
-  if (!isMasterAdminEmail(me?.email)) return <div className="training-page"><PageHeader title="Restricted area" description="The Control Center covers the whole app and is limited to the master admin account." /><Notice tone="info">Club administration — seasons, students, coaches, content — stays in the pages in your navigation.</Notice><p><LinkButton to="/admin">Back to Overview</LinkButton></p></div>;
-  return <>{children}</>;
-}
-
 export function MaterialsNewsGate({ children }: { children: ReactNode }) {
   const { me, loading } = useAuth();
   if (loading) return <main className="training-public public-recovery"><LoadingState label="Opening your workspace…" /></main>;
@@ -103,15 +88,11 @@ function LibraryRedirect() {
   return <Navigate to={`/student/study?mode=Library${seasonId ? `&seasonId=${encodeURIComponent(seasonId)}` : ""}`} replace />;
 }
 
-/** The standalone student Progress page was retired (2026-11-21): its contents
- *  live on Training HQ. Old /student/progress links land on HQ, and the old
- *  honors tab link lands on the standalone Honors page. */
-export function ProgressRedirect() {
+/** Legacy /student/honors now lives as a tab inside Progress. */
+function HonorsRedirect() {
   const [params] = useSearchParams();
   const seasonId = params.get("seasonId");
-  const query = seasonId ? `?seasonId=${encodeURIComponent(seasonId)}` : "";
-  if (params.get("tab") === "honors") return <Navigate to={`/student/honors${query}`} replace />;
-  return <Navigate to={`/student${query}`} replace />;
+  return <Navigate to={`/student/progress?tab=honors${seasonId ? `&seasonId=${encodeURIComponent(seasonId)}` : ""}`} replace />;
 }
 
 export const router = createBrowserRouter([
@@ -153,19 +134,6 @@ export const router = createBrowserRouter([
     ],
   },
   {
-    // The Control Center renders its own shell (sidebar / top bar / bottom
-    // nav, per the approved control-center design), so it mounts outside
-    // AppShell. The path, the admin Guard and the master-admin gate are the
-    // same as when it was an /admin child route.
-    path: "/admin/control-center",
-    errorElement: <RouteProblemPage />,
-    element: (
-      <Guard role="admin">
-        <MasterAdminGate><LazyPage label="Loading control center…"><ControlCenterPage /></LazyPage></MasterAdminGate>
-      </Guard>
-    ),
-  },
-  {
     path: "/student",
     errorElement: <RouteProblemPage />,
     element: (
@@ -175,15 +143,14 @@ export const router = createBrowserRouter([
     ),
     children: [
       { index: true, element: <LazyPage label="Loading home…"><StudentHomePage /></LazyPage> },
-      { path: "leaderboard", element: <LazyPage label="Loading leaderboard…"><SeasonLeaderboardPage /></LazyPage> },
       { path: "assignments", element: <LazyPage label="Loading assignments…"><MyAssignmentsPage /></LazyPage> },
       { path: "news", element: <LazyPage label="Loading news…"><NewsPage base="/student/news" /></LazyPage> },
       { path: "news/:id", element: <LazyPage label="Loading news…"><NewsPage base="/student/news" /></LazyPage> },
       { path: "library", element: <LibraryRedirect /> },
       { path: "study", element: <LazyPage label="Loading study…"><StudyPage /></LazyPage> },
       { path: "sessions/:sessionId/recap", element: <LazyPage label="Loading recap…"><SessionRecapPage /></LazyPage> },
-      { path: "honors", element: <LazyPage label="Loading achievement patches…"><HonorsPage /></LazyPage> },
-      { path: "progress", element: <ProgressRedirect /> },
+      { path: "honors", element: <HonorsRedirect /> },
+      { path: "progress", element: <LazyPage label="Loading progress…"><ProgressPage /></LazyPage> },
       { path: "profile", element: <LazyPage label="Loading profile…"><ProfilePage /></LazyPage> },
       { path: "practice", element: <PracticeRoute /> },
       { path: "practice/:roomId", element: <PracticeRoute /> },

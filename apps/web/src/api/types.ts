@@ -85,8 +85,6 @@ export type Assignment = {
   startVerse: number;
   endChapter: number;
   endVerse: number;
-  /** True verse total of the range within the season scope (my-assignments only). */
-  verseCount?: number;
   studentDisplayName?: string | null;
   studentUserName?: string | null;
 };
@@ -99,14 +97,11 @@ export type UserNotification = {
   studentUserId: string;
   actorUserId: string;
   actorDisplayName: string;
-  action: "added" | "removed" | "updated" | "assigned" | "rescheduled" | "cancelled";
+  action: "added" | "removed" | "updated";
   citation: string;
   summary: string;
   readAtUtc: string | null;
   createdAtUtc: string;
-  /** Team Practice notifications deep-link to the student's event card. */
-  type?: "team-practice";
-  eventId?: string;
 };
 
 export type NotificationList = {
@@ -127,40 +122,10 @@ export type ChallengeCard = {
   total: number;
   debugAnswer?: string | null;
   choices?: string[] | null;
-  /** Fill in the Blank only: how many times this card's blanks have been
-   * re-dealt (Shuffle blanks) and the per-card limit. */
-  blankShuffles?: number;
-  blankShuffleLimit?: number;
 };
 
 export interface MissingWordAnswer { index: number; text: string }
-export interface MissingWordResult { index: number; isCorrect: boolean; expected: string; /** True when the blank was wrong only by a small spelling slip (the same classifier that drives the feedback label and the second chance). */ spelling?: boolean }
-
-/** The spelling second chance on a graded Fill in the Blank card: the
- * learner retyped only the spelling-slip blanks; corrected blanks earn
- * partial credit and the first attempt stays on record as graded. */
-export interface SpellingFixSummary {
-  answers: MissingWordAnswer[];
-  results: MissingWordResult[];
-  correctedCount: number;
-  effectiveScore: number;
-  xpEarned: number;
-  xpReward?: import("./trainingTypes").XpReward;
-  masteryLevel?: string;
-  skillScore?: number;
-}
-
-export interface SpellingFixResponse extends SpellingFixSummary {
-  attemptId: string;
-  cardId: string;
-  alreadyProcessed: boolean;
-}
-
-export interface SpellingFixBody {
-  clientSubmissionId: string;
-  challengeCardId: string;
-  answers: MissingWordAnswer[];
-}
+export interface MissingWordResult { index: number; isCorrect: boolean; expected: string }
 export interface MissingWordAnswerPayload {
   format: 'missing-words-slots/v1';
   answers: MissingWordAnswer[];
@@ -173,13 +138,8 @@ export type SubmitAttemptBody = {
 } & ({ submittedAnswer: string; missingWordAnswers?: never } | { submittedAnswer?: never; missingWordAnswers: MissingWordAnswer[] });
 
 export type AttemptResult = {
-  submittedAnswer?: string;
   missingWordAnswers?: MissingWordAnswer[];
   missingWordResults?: MissingWordResult[];
-  /** Blank indexes eligible for the spelling second chance (spelling slips only; never in Simulation). */
-  spellingEligible?: number[];
-  /** Present once the card's spelling second chance has been used. */
-  spellingFix?: SpellingFixSummary;
   attemptId: string;
   isCorrect: boolean;
   score?: number;
@@ -194,12 +154,6 @@ export type AttemptResult = {
   skillScore: number;
   reviewDueAtUtc: string | null;
   alreadyProcessed: boolean;
-  /** XP this attempt actually earned (server, cap-aware; absent on legacy results). */
-  xpEarned?: number;
-  /** Trailing consecutive correct attempts in this session, including this one. */
-  sessionStreak?: number;
-  /** Server reward snapshot (earned + level before/after) for the XP reward animation. */
-  xpReward?: import("./trainingTypes").XpReward;
 };
 
 export type Progress = {
@@ -250,8 +204,6 @@ export type Session = {
   status: string;
   mode: string;
   targetCardCount: number;
-  /** MockFull halftime state when the session carries one (card 51). */
-  break?: import("./pbeTypes").PbeBreakState | null;
 };
 
 export type SessionSummary = {
@@ -277,23 +229,8 @@ export type CoverageStudent = {
   startVerse: number;
   endChapter: number;
   endVerse: number;
-  /** How many assignment ranges the row covers; the label fields above name
-   *  the first one and otherRanges lists the rest, while eligibleUnitCount
-   *  is the deduplicated verse total across all of them. */
-  rangeCount: number;
-  otherRanges: PassageRange[];
-  /** The coverage denominator: the required set — every assigned verse
-   *  except passages covered only by an Optional review assignment. */
   eligibleUnitCount: number;
-  /** Same required-set count, named for the split view (card 43). */
-  requiredUnitCount?: number;
-  /** Verses covered only by Optional review assignments: shown as their
-   *  own line, never counted toward coverage (card 46). */
-  optionalUnitCount?: number;
-  /** Deduplicated union of every assignment, required and optional. */
-  allAssignedUnitCount?: number;
   masteredCount: number;
-  optionalMasteredCount?: number;
   reviewDueCount: number;
   attemptCount: number;
 };
@@ -397,17 +334,6 @@ export type TeamActivity = {
   memberCount: number;
 };
 
-/**
- * A board member's selected profile image: the validated portrait identity —
- * head appearance for character avatars, the honor key for patch avatars,
- * `initials` when the student has chosen initials (or set nothing).
- */
-export type BoardAvatar = {
-  avatarKind: "initials" | "honor" | "character";
-  avatarHonorKey: string | null;
-  character: import("../../shared/profileCharacter").CharacterAppearance | null;
-};
-
 /** Gamification Phase 3 §4 — one weekly leaderboard row. */
 export type LeaderboardEntry = {
   userId: string;
@@ -415,7 +341,6 @@ export type LeaderboardEntry = {
   xp: number;
   level: number;
   levelName: string;
-  avatar: BoardAvatar;
 };
 
 /** Gamification Phase 3 §4 — weekly XP leaderboard response. */
@@ -423,44 +348,6 @@ export type LeaderboardResponse = {
   weekStartLocalDate: string;
   entries: LeaderboardEntry[];
   me: { userId: string; rank: number | null; xp: number; optedIn: boolean } | null;
-};
-
-/** Season leaderboard row: season XP ranks the board; week XP powers the toggle. */
-export type SeasonLeaderboardEntry = {
-  userId: string;
-  displayName: string;
-  xp: number;
-  seasonXp: number;
-  weekXp: number;
-  streak: number;
-  level: number;
-  levelName: string;
-  avatar: BoardAvatar;
-};
-
-/** Season leaderboard response — members are the students assigned in the season. */
-export type SeasonLeaderboardResponse = {
-  seasonId: string;
-  seasonName: string;
-  seasonStatus: string;
-  weekStartLocalDate: string;
-  entries: SeasonLeaderboardEntry[];
-  me: {
-    userId: string;
-    optedIn: boolean;
-    seasonXp: number;
-    weekXp: number;
-    streak: number;
-    /** Server-computed streak state; older payloads may omit it. */
-    streakState?: "active" | "paused" | "none";
-    totalXp: number;
-    level: number;
-    levelName: string;
-    nextLevelName: string | null;
-    xpIntoLevel: number;
-    xpForNext: number;
-    avatar: BoardAvatar;
-  } | null;
 };
 
 /** One entry in a student's paginated session history (gamification §7c). */
@@ -562,8 +449,7 @@ export type PbeMaterialDiff = {
 };
 
 export type PbeMaterialWatchDraft = { proposalId: string; yearLabel: string; title: string; sourceUrl: string };
-export type PbeNewsWatchDraft = { articleId: string; title: string; sourceUrl: string };
-export type PbeMaterialWatchResult = { checkedAt: string; mediaChecked: number; drafted: PbeMaterialWatchDraft[]; newsDrafted: PbeNewsWatchDraft[] };
+export type PbeMaterialWatchResult = { checkedAt: string; mediaChecked: number; drafted: PbeMaterialWatchDraft[] };
 
 /** One section of a PBE news article body. */
 export type PbeNewsSection = { heading: string; body: string };

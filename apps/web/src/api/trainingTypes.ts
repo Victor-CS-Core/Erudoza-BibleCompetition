@@ -1,23 +1,4 @@
 export type WeeklyTarget = 3 | 4 | 5;
-/** Level state at one lifetime XP total, as computed by the server. */
-export type XpLevelSnapshot = {
-    total: number;
-    level: number;
-    levelName: string;
-    xpIntoLevel: number;
-    /** XP still needed to reach the next level (0 at the top level). */
-    xpForNext: number;
-};
-/**
- * Per-attempt reward payload on attempt results: the XP the attempt actually
- * earned plus the server's level state immediately before and after. The XP
- * reward animation renders exactly these numbers — it never recomputes them.
- */
-export type XpReward = {
-    earned: number;
-    before: XpLevelSnapshot;
-    after: XpLevelSnapshot;
-};
 export type TrainingStepKind = "Review" | "Practice" | "Simulation";
 export type MissionStatus = "Suggested" | "Active" | "Complete" | "Invalidated" | "Unavailable";
 export type BadgeKey = "exact-recall" | "reference-ready" | "chapter-strong" | "full-coverage" | "steady-study" | "review-complete" | "streak-7" | "streak-14" | "streak-30";
@@ -115,10 +96,6 @@ export type TrainingToday = {
     };
     /** True when the streak is paused — the client shows a gentle nudge banner. */
     streakNudge: boolean;
-    /** PBE today only: published questions with a target review due,
-     * capped at the 8-question review set — the PBE counterpart of
-     * Progress.reviewDueCount, so format-specific counts never mix. */
-    pbeReviewDueCount?: number;
 };
 export type SessionRecap = {
     version: "training-v1" | "legacy-counts" | "pbe-daily-v2";
@@ -128,10 +105,6 @@ export type SessionRecap = {
     completedAtUtc: string | null;
     attempted: number;
     correct: number;
-    /** PBE recaps only: answers that earned partial (not full) points. */
-    partial?: number;
-    /** Memory recaps only: cards whose spelling slips were corrected with the second chance. */
-    spellingCorrected?: number;
     targetCardCount: number;
     fullTargetReached: boolean;
     newlyCreditedDay: boolean;
