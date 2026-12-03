@@ -77,8 +77,6 @@ export interface XpRecord {
     attemptXpByDay: Record<string, number>;
     /** All XP per local day (powers the coach weekly sparkline). */
     xpByDay: Record<string, number>;
-    /** XP per local day split by season (seasonId -> localDate -> xp); powers the season board's week XP. Absent on legacy records. */
-    xpByDaySeason?: Record<string, Record<string, number>>;
     updatedAtUtc: string;
 }
 
@@ -101,53 +99,13 @@ export interface AwardXpOptions {
 export interface AwardXpResult {
     awarded: number;
     leveledUp: { from: number; to: number } | null;
-    /** Lifetime total immediately before / after this award (authoritative — read from the record the award mutated). */
-    totalBefore: number;
-    totalAfter: number;
 }
 
-/** One learner's level state at a specific lifetime total. */
-export interface XpLevelSnapshot {
-    total: number;
-    level: number;
-    levelName: string;
-    xpIntoLevel: number;
-    xpForNext: number;
-}
-
-/** Level snapshot for a lifetime total (pure derivation from the curve). */
-export function levelSnapshot(totalXp: number): XpLevelSnapshot {
-    const total = Math.max(0, Math.floor(totalXp));
-    return { total, ...levelForXp(total) };
-}
-
-/**
- * The per-attempt reward payload the client animates: the XP this attempt
- * actually earned plus the learner's level state immediately before and
- * after, all computed here from the award's own record — the client never
- * recomputes totals or curve math.
- */
-export interface XpReward {
-    earned: number;
-    before: XpLevelSnapshot;
-    after: XpLevelSnapshot;
-}
-
-export function xpReward(totalBefore: number, totalAfter: number): XpReward {
-    return { earned: totalAfter - totalBefore, before: levelSnapshot(totalBefore), after: levelSnapshot(totalAfter) };
-}
-
-/** Prune per-day history older than 400 days so the record stays small (400 days keeps a full season's pinned weeks reachable). */
-function pruneDaily(maps: Pick<XpRecord, 'attemptXpByDay' | 'xpByDay' | 'xpByDaySeason'>, localDate: string) {
-    const cutoff = addDays(localDate, -400);
+/** Prune per-day history older than 90 days so the record stays small. */
+function pruneDaily(maps: Pick<XpRecord, 'attemptXpByDay' | 'xpByDay'>, localDate: string) {
+    const cutoff = addDays(localDate, -90);
     for (const m of [maps.attemptXpByDay, maps.xpByDay])
         for (const key of Object.keys(m)) if (key < cutoff) delete m[key];
-    if (maps.xpByDaySeason)
-        for (const seasonId of Object.keys(maps.xpByDaySeason)) {
-            const byDay = maps.xpByDaySeason[seasonId];
-            for (const key of Object.keys(byDay)) if (key < cutoff) delete byDay[key];
-            if (!Object.keys(byDay).length) delete maps.xpByDaySeason[seasonId];
-        }
 }
 
 /**
@@ -157,9 +115,7 @@ function pruneDaily(maps: Pick<XpRecord, 'attemptXpByDay' | 'xpByDay' | 'xpByDay
  */
 export async function awardXp(ctx: RequestContext, w: Writes, opts: AwardXpOptions): Promise<AwardXpResult> {
     const id = identity(ctx), old = await ctx.store.get<XpRecord>('training-xp', id, ctx.orgId);
-    const rec: XpRecord = old?.value ?? { id, totalXp: 0, xpBySeason: {}, attemptXpByDay: {}, xpByDay: {}, xpByDaySeason: {}, updatedAtUtc: opts.atUtc };
-    rec.xpByDaySeason ??= {};
-    const totalBefore = rec.totalXp;
+    const rec: XpRecord = old?.value ?? { id, totalXp: 0, xpBySeason: {}, attemptXpByDay: {}, xpByDay: {}, updatedAtUtc: opts.atUtc };
     const fromLevel = levelForXp(rec.totalXp).level;
     let awarded = 0;
     for (const event of opts.events) {
@@ -172,18 +128,14 @@ export async function awardXp(ctx: RequestContext, w: Writes, opts: AwardXpOptio
         }
         rec.totalXp += amount;
         rec.xpByDay[opts.localDate] = (rec.xpByDay[opts.localDate] ?? 0) + amount;
-        if (opts.seasonId) {
-            rec.xpBySeason[opts.seasonId] = (rec.xpBySeason[opts.seasonId] ?? 0) + amount;
-            const byDay = rec.xpByDaySeason![opts.seasonId] ??= {};
-            byDay[opts.localDate] = (byDay[opts.localDate] ?? 0) + amount;
-        }
+        if (opts.seasonId) rec.xpBySeason[opts.seasonId] = (rec.xpBySeason[opts.seasonId] ?? 0) + amount;
         awarded += amount;
     }
     pruneDaily(rec, opts.localDate);
     rec.updatedAtUtc = opts.atUtc;
     if (awarded > 0 || !old) write(ctx, w, 'training-xp', id, rec, old);
     const toLevel = levelForXp(rec.totalXp).level;
-    return { awarded, leveledUp: toLevel > fromLevel ? { from: fromLevel, to: toLevel } : null, totalBefore, totalAfter: rec.totalXp };
+    return { awarded, leveledUp: toLevel > fromLevel ? { from: fromLevel, to: toLevel } : null };
 }
 
 export interface XpSummary {

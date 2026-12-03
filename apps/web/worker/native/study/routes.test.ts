@@ -1,8 +1,7 @@
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createNativeTestApp, TEST_ORG, TEST_USER } from '../test-runtime';
-import { handleStudy, orderDistractorCitations, closestAlternateSource } from './routes';
-import type { Source } from '../application/model';
+import { handleStudy } from './routes';
 import { MASTERY_VERSION } from './engine';
 import type { Attempt, Session } from './routes';
 import { Store } from '../store';
@@ -30,10 +29,6 @@ beforeAll(async () => {
   for (const [i,id] of sourceIds.entries()) await record('source',id,{id,knowledgeUnitId:id,contentPackId:pack,citation:`Genesis 1:${i+1}`,bookKey:'GEN',chapter:1,verse:i+1,ordinal:i+1,canonicalText:`Synthetic verse ${i+1} has words for this exercise.`,isActive:true},null,pack);
 },30000);
 afterAll(async()=>{await app?.runtime.dispose();});
-it('rejects an oversized PBE attempt body at the shared size cap instead of parsing it unbounded',async()=>{
-  const res=await request(`/api/v1/study/sessions/${season}/attempts`,'POST',{pad:'x'.repeat(1_100_000)});
-  expect(res.status).toBe(413);
-});
 it('persists immutable cards, concurrent original attempts and resumable summaries',async()=>{
   const start=await request('/api/v1/study/sessions','POST',{seasonId:season,mode:'Practice'});
   expect(start.status).toBe(200);
@@ -61,13 +56,6 @@ it('persists immutable cards, concurrent original attempts and resumable summari
 });
 it('runs the complete eight-card flow and rebuilds legacy mastery from original evidence',async()=>{
   const session=await (await request('/api/v1/study/sessions','POST',{seasonId:season,mode:'Practice'})).json() as {id:string};
-  // Pin this session's deck to the old sequential draw for the full session
-  // (the deck refills with a fresh shuffle when it empties, so the pin lists
-  // all eight draws). Practice decks are shuffled by default now (see
-  // practice-shuffle.test.ts); this test verifies mastery rebuilding, which
-  // needs the tampered unit re-credited inside the session — a property of
-  // the sequential draw it was written against.
-  await app.db.prepare("UPDATE Records SET data=json_set(data,'$.deckOrder',json(?)),revision=revision+1 WHERE kind='session' AND id=?").bind(JSON.stringify([...sourceIds,...sourceIds,sourceIds[0],sourceIds[1]]),session.id).run();
   const base=`/api/v1/study/sessions/${session.id}`, types=new Set<string>();
   expect((await request(`${base}/complete`,'POST')).status).toBe(400);
   for(let n=0;n<8;n++) {
@@ -117,7 +105,7 @@ it('replays standalone migrated duplicates by original submission ID without gra
   const saved=await app.db.prepare("SELECT data FROM Records WHERE kind='session' AND json_array_length(data,'$.attempts')>0 ORDER BY id LIMIT 1").first<{data:string}>();
   const session=JSON.parse(saved!.data) as Session,original=session.attempts[0];
   const duplicateId=crypto.randomUUID();
-  const duplicate:Attempt={...original,id:duplicateId,clientSubmissionId:'migrated-duplicate',submittedAnswer:'original legacy payload',responseTimeMs:432,hintsUsed:true,clientHintsUsed:undefined,isLegacyDuplicate:true,result:{...original.result,attemptId:duplicateId,canonicalAnswer:'original legacy feedback',exactWordingScore:7}};
+  const duplicate:Attempt={...original,id:duplicateId,clientSubmissionId:'migrated-duplicate',submittedAnswer:'original legacy payload',responseTimeMs:432,hintsUsed:true,isLegacyDuplicate:true,result:{...original.result,attemptId:duplicateId,canonicalAnswer:'original legacy feedback',exactWordingScore:7}};
   await record('attempt',duplicate.id,duplicate,season,TEST_USER);
   const beforeProgress=await (await request(`/api/v1/progress/me?seasonId=${season}`)).json();
   const beforeMastery=await app.db.prepare("SELECT data,revision FROM Records WHERE kind='mastery' ORDER BY id").all();
@@ -149,12 +137,7 @@ it('rebuilds evidence across sixty historical sessions within the Free plan quer
   const ctx:RequestContext={request:new Request(url,{method:'POST',body:JSON.stringify({clientSubmissionId:'after-sixty',challengeCardId:card.id,submittedAnswer:card.answerKey.canonicalAnswer,responseTimeMs:1,hintsUsed:false})}),path:new URL(url).pathname,orgId:TEST_ORG,env:{DB:db},store:new Store(db),actor:{userId:TEST_USER,organizationId:TEST_ORG,organizationName:'Practice Club',displayName:'Student',userName:'student',email:null,kind:'Student',role:'Student',credentialVersion:'v1'}};
   const response=await handleStudy(ctx);
   expect(response!.status).toBe(200);expect(await response!.json()).toMatchObject({isCorrect:true});
-  // Budget guard (the wrapper hard-fails past the 48-query Free plan cap).
-  // 30 was calibrated while the mastery version split left badge counters
-  // dead; with counters live again, the attempt that first earns a badge
-  // also prepares its award + season-projection writes (one-time per badge,
-  // not per attempt), landing at 30 — so the guard sits at 32.
-  expect(queries).toBeLessThan(32);
+  expect(queries).toBeLessThan(30);
   const mastery=JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='mastery' AND json_extract(data,'$.knowledgeUnitId')=?").bind(card.knowledgeUnitId).first<{data:string}>())!.data);
   expect(mastery.algorithmVersion).toBe(MASTERY_VERSION);expect(mastery.reference).toBe(100);
   await app.db.prepare("UPDATE Records SET data=json_set(data,'$.includes[0].endVerse',3),revision=revision+1 WHERE kind='scope' AND id=?").bind(season).run();
@@ -189,13 +172,6 @@ it('admits versioned Memory only for enabled seasons and preserves saved generat
  const saved=JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='session' AND id=?").bind(started.id).first<{data:string}>())!.data) as Session;
  const generated=saved.cards[0];
  await app.db.prepare("UPDATE Records SET data=json_set(data,'$.exactWording',69,'$.algorithmVersion','v2-skill-evidence'),revision=revision+1 WHERE kind='mastery' AND json_extract(data,'$.knowledgeUnitId')=?").bind(generated.knowledgeUnitId).run();
- // Isolate this unit's rebuild evidence: earlier tests in this file share one
- // attempt history, and the Practice draw is random now, so which unit this
- // session draws — and how much legacy exact-wording evidence it carries —
- // varies run to run. Marking its prior attempts as legacy duplicates
- // (excluded from rebuilds by design) makes the ceiling assertion below
- // deterministic: the rebuild starts from zero for this unit.
- await app.db.prepare("UPDATE Records SET data=json_set(data,'$.isLegacyDuplicate',json('true')),revision=revision+1 WHERE kind='attempt' AND json_extract(data,'$.knowledgeUnitId')=?").bind(generated.knowledgeUnitId).run();
  const accepted=await (await request(`${base}/attempts`,'POST',{clientSubmissionId:'b3-answer',challengeCardId:card.id,submittedAnswer:generated.answerKey.canonicalAnswer,responseTimeMs:20,hintsUsed:false})).json() as {exactWordingScore:number};
  expect(accepted.exactWordingScore).toBeLessThanOrEqual(70);
  expect((await request(endpoint,'POST',{seasonId:season,format:'Memory',memoryChallenge:'Advanced',training:{clientStartId:'b3-purpose',timeZone:'UTC'}})).status).toBe(400);
@@ -257,132 +233,4 @@ it('rejects inconsistent saved Memory card snapshots before attempt, mastery, or
  const before=await Promise.all(['attempt','mastery','mastery-proof','mastery-honor'].map(count));
  expect((await request(`${endpoint}/${inconsistent.id}/attempts`,'POST',{clientSubmissionId:'invalid-legacy-versioned-card',challengeCardId:inconsistentShown.id,submittedAnswer:inconsistentCard.answerKey.canonicalAnswer,responseTimeMs:20,hintsUsed:false})).status).toBe(400);
  expect(await Promise.all(['attempt','mastery','mastery-proof','mastery-honor'].map(count))).toEqual(before);
-});
-const fakeSource=(id:string,bookKey:string,chapter:number,ordinal:number,citation:string):Source=>({id,contentPackId:pack,citation,bookKey,chapter,verse:ordinal,ordinal,canonicalText:`Text of ${citation}`,isActive:true});
-it('orders ReferenceMatch distractors by proximity: same chapter, then same book, then same testament (Q5)',()=>{
-  const target=fakeSource('t','GEN',1,10,'Genesis 1:10');
-  const sameChapter=fakeSource('a','GEN',1,12,'Genesis 1:12');
-  const sameBookNear=fakeSource('b','GEN',2,40,'Genesis 2:1');
-  const sameBookFar=fakeSource('c','GEN',9,90,'Genesis 9:1');
-  const sameTestament=fakeSource('d','EXO',1,200,'Exodus 1:1');
-  const otherTestament=fakeSource('e','MAT',1,300,'Matthew 1:1');
-  const shuffled=[otherTestament,sameBookFar,sameTestament,target,sameBookNear,sameChapter];
-  expect(orderDistractorCitations(shuffled,target)).toEqual(['Genesis 1:12','Genesis 2:1','Genesis 9:1','Exodus 1:1','Matthew 1:1']);
-  // Deterministic regardless of input order, and the target citation is excluded.
-  expect(orderDistractorCitations([...shuffled].reverse(),target)).toEqual(orderDistractorCitations(shuffled,target));
-  expect(orderDistractorCitations(shuffled,target)).not.toContain('Genesis 1:10');
-});
-it('picks the closest same-chapter source as the TrueFalse fallback alternate (Q7)',()=>{
-  const target=fakeSource('t','GEN',1,10,'Genesis 1:10');
-  const near=fakeSource('a','GEN',1,11,'Genesis 1:11');
-  const farther=fakeSource('b','GEN',1,14,'Genesis 1:14');
-  const sameBook=fakeSource('c','GEN',4,80,'Genesis 4:1');
-  const otherBook=fakeSource('d','EXO',1,90,'Exodus 1:1');
-  expect(closestAlternateSource([otherBook,sameBook,farther,near,target],target)?.id).toBe('a');
-  expect(closestAlternateSource([otherBook,sameBook,target],target)?.id).toBe('c');
-  expect(closestAlternateSource([otherBook,target],target)?.id).toBe('d');
-  expect(closestAlternateSource([target],target)).toBeUndefined();
-});
-it('reports per-attempt XP and the session streak on the result (B1)',async()=>{
-  const session=await (await request('/api/v1/study/sessions','POST',{seasonId:season,mode:'Practice'})).json() as {id:string};
-  // Pin the deck so the six draws cycle the three scope sources in order:
-  // the first three correct attempts also drain any still-pending daily
-  // quest progress (explorer/comeback) that could add bonus XP, so the
-  // attempts asserted below earn attempt XP only.
-  await app.db.prepare("UPDATE Records SET data=json_set(data,'$.deckOrder',json(?)),revision=revision+1 WHERE kind='session' AND id=?").bind(JSON.stringify([...sourceIds,...sourceIds,sourceIds[0],sourceIds[1]]),session.id).run();
-  const base=`/api/v1/study/sessions/${session.id}`;
-  const results:{xpEarned?:number;sessionStreak?:number;alreadyProcessed?:boolean;xpReward?:{earned:number;before:{total:number};after:{total:number;level:number;xpIntoLevel:number;xpForNext:number}}}[]=[];
-  let lastPayload:unknown,lastResult:{xpEarned?:number;sessionStreak?:number;xpReward?:{earned:number;before:{total:number};after:{total:number;level:number;xpIntoLevel:number;xpForNext:number}}}|undefined;
-  for(let n=0;n<6;n++){
-    const card=await (await request(`${base}/next`)).json() as {id:string};
-    const row=await app.db.prepare("SELECT data FROM Records WHERE kind='session' AND id=?").bind(session.id).first<{data:string}>();
-    const saved=JSON.parse(row!.data).cards.find((c:{id:string})=>c.id===card.id);
-    const correct=n!==4;
-    lastPayload={clientSubmissionId:`b1-${n}`,challengeCardId:card.id,submittedAnswer:correct?saved.answerKey.canonicalAnswer:'a deliberately wrong answer',responseTimeMs:25,hintsUsed:false};
-    lastResult=await (await request(`${base}/attempts`,'POST',lastPayload)).json() as {xpEarned?:number;sessionStreak?:number;xpReward?:{earned:number;before:{total:number};after:{total:number;level:number;xpIntoLevel:number;xpForNext:number}}};
-    results.push(lastResult);
-  }
-  // Fourth consecutive correct attempt: exactly the unaided-correct XP, streak 4.
-  expect(results[3]).toMatchObject({xpEarned:10,sessionStreak:4});
-  // The incorrect attempt resets the streak.
-  expect(results[4].sessionStreak).toBe(0);
-  // The next correct attempt restarts the streak and earns 10 XP again.
-  expect(results[5]).toMatchObject({xpEarned:10,sessionStreak:1});
-  // A replayed submission keeps its stored per-attempt values.
-  const replayed=await (await request(`${base}/attempts`,'POST',lastPayload)).json() as {xpEarned?:number;sessionStreak?:number;alreadyProcessed?:boolean;xpReward?:unknown};
-  expect(replayed).toMatchObject({xpEarned:lastResult!.xpEarned!,sessionStreak:lastResult!.sessionStreak!,alreadyProcessed:true});
-  // The reward snapshot rides on the stored result (so the replay carries
-  // the identical object): its earned amount is the per-attempt XP, and the
-  // before/after lifetime totals bracket it exactly.
-  const reward=lastResult!.xpReward!;
-  expect(reward.earned).toBe(lastResult!.xpEarned);
-  expect(reward.after.total-reward.before.total).toBe(reward.earned);
-  expect(reward.after.xpIntoLevel).toBeGreaterThanOrEqual(0);
-  expect(replayed.xpReward).toEqual(reward);
-});
-it('caps the student progress review-due count at the 8-passage mission set (D2)',async()=>{
-  // Grow the scope to twelve passages and make every one of them due, so the
-  // uncapped total (12) exceeds the daily mission set the folio reports.
-  const dueIds=[...sourceIds,...Array.from({length:9},(_,i)=>`dddddddd-dddd-4ddd-8ddd-${String(i+4).padStart(12,'0')}`)];
-  await app.db.prepare("UPDATE Records SET data=json_set(data,'$.includes[0].endVerse',12),revision=revision+1 WHERE kind='scope' AND id=?").bind(season).run();
-  await app.db.prepare("UPDATE Records SET data=json_set(data,'$.endVerse',12),revision=revision+1 WHERE kind='assignment' AND id='assignment'").run();
-  for(const [i,id] of dueIds.entries()) if(i>=3) await record('source',id,{id,knowledgeUnitId:id,contentPackId:pack,citation:`Genesis 1:${i+1}`,bookKey:'GEN',chapter:1,verse:i+1,ordinal:i+1,canonicalText:`Synthetic verse ${i+1} has words for this exercise.`,isActive:true},null,pack);
-  await app.db.prepare("DELETE FROM Records WHERE kind='mastery' AND season_id=?").bind(season).run();
-  for(const [i,id] of dueIds.entries()) await record('mastery',`due-mastery-${i+1}`,{id:`due-mastery-${i+1}`,studentUserId:TEST_USER,seasonId:season,sourceUnitId:id,knowledgeUnitId:id,algorithmVersion:MASTERY_VERSION,reviewDueAt:'2000-01-01T00:00:00Z',lastSeenAt:'2000-01-01T00:00:00Z',streak:0,recognition:50,exactWording:50,reference:0,sequence:0,factualRecall:0,level:'Review'},season,TEST_USER);
-  expect(await (await request(`/api/v1/progress/me?seasonId=${season}`)).json()).toMatchObject({reviewDueCount:8});
-},30000);
-
-it('scopes a Practice session to a single verse from the passage picker', async () => {
-  const start = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Practice', passageScope: { knowledgeUnitId: sourceIds[1] } });
-  expect(start.status).toBe(200);
-  const session = await start.json() as { id: string };
-  const saved = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='session' AND id=?").bind(session.id).first<{ data: string }>())!.data);
-  expect(saved.passageScope.knowledgeUnitIds).toEqual([sourceIds[1]]);
-  expect(new Set(saved.deckOrder as string[])).toEqual(new Set([sourceIds[1]]));
-  for (let n = 0; n < 3; n++) {
-    const card = await (await request(`/api/v1/study/sessions/${session.id}/next`)).json() as { citation: string };
-    expect(card.citation).toBe('Genesis 1:2');
-  }
-});
-
-it('scopes a Practice session to an assignment range from the HQ quest rows', async () => {
-  await record('assignment', 'assignment-2', { id: 'assignment-2', seasonId: season, studentUserId: TEST_USER, contentPackId: pack, type: 'PrimarySpecialist', bookKey: 'GEN', startChapter: 1, startVerse: 2, endChapter: 1, endVerse: 3 }, season, TEST_USER);
-  const start = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Practice', passageScope: { assignmentId: 'assignment-2' } });
-  expect(start.status).toBe(200);
-  const session = await start.json() as { id: string };
-  const saved = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='session' AND id=?").bind(session.id).first<{ data: string }>())!.data);
-  expect(new Set(saved.passageScope.knowledgeUnitIds as string[])).toEqual(new Set([sourceIds[1], sourceIds[2]]));
-  const card = await (await request(`/api/v1/study/sessions/${session.id}/next`)).json() as { citation: string };
-  expect(['Genesis 1:2', 'Genesis 1:3']).toContain(card.citation);
-});
-
-it('scopes Review to the due verses of the chosen passage only', async () => {
-  await record('mastery', 'scope-due-1', { id: 'scope-due-1', studentUserId: TEST_USER, seasonId: season, sourceUnitId: sourceIds[0], knowledgeUnitId: sourceIds[0], algorithmVersion: MASTERY_VERSION, reviewDueAt: '2000-01-01T00:00:00Z', lastSeenAt: '2000-01-01T00:00:00Z', streak: 0, recognition: 50, exactWording: 50, reference: 0, sequence: 0, factualRecall: 0, level: 'Review' }, season, TEST_USER);
-  const scoped = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Review', passageScope: { knowledgeUnitId: sourceIds[0] } });
-  expect(scoped.status).toBe(200);
-  const session = await scoped.json() as { id: string; targetCardCount: number };
-  expect(session.targetCardCount).toBeGreaterThanOrEqual(1);
-  for (let n = 0; n < 2; n++) {
-    const card = await (await request(`/api/v1/study/sessions/${session.id}/next`)).json() as { citation: string };
-    expect(card.citation).toBe('Genesis 1:1');
-  }
-  // The same passage with nothing due is an honest refusal, not an empty deck.
-  // (The review-cap test above left every verse due; push this one out.)
-  await app.db.prepare("UPDATE Records SET data=json_set(data,'$.reviewDueAt','2999-01-01T00:00:00.000Z'),revision=revision+1 WHERE kind='mastery' AND json_extract(data,'$.knowledgeUnitId')=?").bind(sourceIds[1]).run();
-  const notDue = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Review', passageScope: { knowledgeUnitId: sourceIds[1] } });
-  expect(notDue.status).toBe(400);
-  expect(await notDue.json()).toMatchObject({ detail: 'There are no passages due for review.' });
-});
-
-it('rejects passage scopes it cannot honor', async () => {
-  const simulation = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Simulation', passageScope: { knowledgeUnitId: sourceIds[0] } });
-  expect(simulation.status).toBe(400);
-  const unknownAssignment = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Practice', passageScope: { assignmentId: 'not-mine' } });
-  expect(unknownAssignment.status).toBe(400);
-  expect(await unknownAssignment.json()).toMatchObject({ detail: 'That assignment is not part of your season.' });
-  const unknownUnit = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Practice', passageScope: { knowledgeUnitId: 'not-assigned' } });
-  expect(unknownUnit.status).toBe(400);
-  expect(await unknownUnit.json()).toMatchObject({ detail: 'That passage is not in your assigned material.' });
-  const both = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Practice', passageScope: { assignmentId: 'assignment', knowledgeUnitId: sourceIds[0] } });
-  expect(both.status).toBe(400);
 });

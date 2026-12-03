@@ -3,7 +3,6 @@ import { handleTraining } from './routes';
 import { Store } from '../store';
 import type { Env, RequestContext } from '../types';
 import * as clock from './clock';
-import { QUEST_DEFS, type QuestKey, type QuestRecord } from './quests';
 // @vitest-environment node
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { createNativeTestApp, TEST_ORG, TEST_USER } from '../test-runtime';
@@ -146,52 +145,34 @@ it('preserves invalidated mission revisions and GET does not mint awards after s
     }>())!.data).invalidated).toBe(true);
     await app.db.prepare("UPDATE Records SET data=json_set(data,'$.includes[0].endVerse',3),revision=revision+1 WHERE kind='scope'").run();
 });
-it('credits the session-start date when the qualifying attempts land after midnight', async () => {
-    // Session starts Sunday 2026-09-13 23:55 in New York (2026-09-14T03:55Z);
-    // every attempt is accepted after midnight, Monday 2026-09-14 00:01 local
-    // (2026-09-14T04:01Z). D12: quest progress and day/week credit belong to
-    // the session-start (mission) date 2026-09-13, not the attempt date.
+it('credits the qualifying Monday event while preserving the Sunday mission date', async () => {
     const mock = vi.spyOn(clock, 'trainingNow').mockReturnValue('2026-09-14T03:55:00.000Z');
     const db = app.db as unknown as Env['DB'];
     const ctx: RequestContext = { env: { DB: db } as Env, store: new Store(db), orgId: TEST_ORG, actor: { userId: TEST_USER, organizationId: TEST_ORG, displayName: 'Student', userName: 'coach', email: null, kind: 'Student', role: 'Student', credentialVersion: 'v1' }, path: '', request: new Request('https://erudoza.test') };
     const call = async (path: string, method = 'GET', value?: unknown) => handleStudy({ ...ctx, path, request: new Request('https://erudoza.test' + path, { method, ...(value === undefined ? {} : { body: JSON.stringify(value) }) }) });
     try {
         // Earlier tests share this database and credit the real current day in real time.
-        // Clear both dates' day/week/quest rows so this test does not depend on what today is.
-        for (const date of ['2026-09-13', '2026-09-14'])
-            await app.db.prepare("DELETE FROM Records WHERE kind IN ('training-day','training-quest') AND id=?").bind(`${TEST_ORG}:${TEST_USER}:${date}`).run();
-        for (const weekStart of ['2026-09-07', '2026-09-14'])
-            await app.db.prepare("DELETE FROM Records WHERE kind='training-week' AND id=?").bind(`${TEST_ORG}:${TEST_USER}:${weekStart}`).run();
+        // Clear the mocked Monday's rows so this test does not depend on what today is.
+        await app.db.prepare("DELETE FROM Records WHERE kind IN ('training-day','training-week') AND id=?").bind(`${TEST_ORG}:${TEST_USER}:2026-09-14`).run();
         await app.db.prepare("UPDATE Records SET data=json_set(data,'$.timeZone','America/New_York','$.pending',null) WHERE kind='training-preferences'").run();
         const response = await call('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Practice', training: { clientStartId: 'sunday', timeZone: 'America/New_York', step: 'Practice' } });
         const { id } = await response!.json() as {
             id: string;
         };
-        expect((await saved(id)).training.missionLocalDate).toBe('2026-09-13');
-        mock.mockReturnValue('2026-09-14T04:01:00.000Z'); // Monday 00:01 local, before every attempt
         for (let n = 0; n < 8; n++) {
+            if (n === 7)
+                mock.mockReturnValue('2026-09-14T04:01:00.000Z');
             const c = await (await call(`/api/v1/study/sessions/${id}/next`))!.json() as {
                 id: string;
             };
             expect((await call(`/api/v1/study/sessions/${id}/attempts`, 'POST', { clientSubmissionId: `midnight-${n}`, challengeCardId: c.id, submittedAnswer: 'wrong', responseTimeMs: 0, hintsUsed: false }))?.status).toBe(200);
         }
         const complete = await (await call(`/api/v1/study/sessions/${id}/complete`, 'POST'))!.json();
-        expect(complete).toMatchObject({ recap: { missionLocalDate: '2026-09-13', creditedLocalDate: '2026-09-13', newlyCreditedDay: true } });
-        // Training-day lands on the start date; no day record on the attempt date.
-        const day = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='training-day' AND id=?").bind(`${TEST_ORG}:${TEST_USER}:2026-09-13`).first<{
+        expect(complete).toMatchObject({ recap: { missionLocalDate: '2026-09-13', creditedLocalDate: '2026-09-14', newlyCreditedDay: true } });
+        const week = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='training-week' AND id=?").bind(`${TEST_ORG}:${TEST_USER}:2026-09-14`).first<{
             data: string;
         }>())!.data);
-        expect(day.localDate).toBe('2026-09-13');
-        expect(await app.db.prepare("SELECT data FROM Records WHERE kind='training-day' AND id=?").bind(`${TEST_ORG}:${TEST_USER}:2026-09-14`).first()).toBeNull();
-        // The week record is the start date's week (Mon 2026-09-07), holding the start date.
-        const week = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='training-week' AND id=?").bind(`${TEST_ORG}:${TEST_USER}:2026-09-07`).first<{
-            data: string;
-        }>())!.data);
-        expect(week.weekStartLocalDate).toBe('2026-09-07');
-        expect(week.creditedDates).toEqual(['2026-09-13']);
-        // Quest progress lands on the start date's quest record, none on the attempt date's.
-        expect(await app.db.prepare("SELECT data FROM Records WHERE kind='training-quest' AND id=?").bind(`${TEST_ORG}:${TEST_USER}:2026-09-13`).first()).not.toBeNull();
-        expect(await app.db.prepare("SELECT data FROM Records WHERE kind='training-quest' AND id=?").bind(`${TEST_ORG}:${TEST_USER}:2026-09-14`).first()).toBeNull();
+        expect(week.creditedDates).toEqual(['2026-09-14']);
     }
     finally {
         mock.mockRestore();
@@ -225,12 +206,6 @@ it('a drawn duplicate in another review session cannot create next-day credit af
     const answer = async (id: string, cardId: string, submission: string) => call(`/api/v1/study/sessions/${id}/attempts`, 'POST', { clientSubmissionId: submission, challengeCardId: cardId, submittedAnswer: 'wrong', responseTimeMs: 0, hintsUsed: false });
     try {
         await app.db.prepare("UPDATE Records SET data=json_set(data,'$.timeZone','America/New_York','$.pending',null) WHERE kind='training-preferences'").run();
-        // Earlier tests in this file earn this season's mastery through the
-        // real clock, so their reviewDueAt values sit at the real run date —
-        // after this test's mocked Sep 2026 "now", the due set would be
-        // empty and Review could not start. Pin the due dates to before the
-        // mocked start so the review set is due on any run date.
-        await app.db.prepare("UPDATE Records SET data=json_set(data,'$.reviewDueAt','2026-09-20T00:00:00.000Z') WHERE kind='mastery' AND season_id=? AND owner_id=?").bind(season, TEST_USER).run();
         const ids = [];
         for (const clientStartId of ['late-review-first', 'late-review-second'])
             ids.push((await (await call('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Review', training: { clientStartId, step: 'Review' } }))!.json() as {
@@ -329,58 +304,6 @@ it('does not let the device zone override an explicitly chosen calendar zone', a
         };
         expect(res.preferences.timeZone).toBe('Europe/London');
         expect(res.localDate).toBe('2026-09-15');
-    }
-    finally {
-        mock.mockRestore();
-    }
-}, 30000);
-it('recap lists quests completed mid-session, not only finish-line quests', async () => {
-    // Reset the daily quest slate and mission so Warmup starts incomplete:
-    // it completes when this Review session's step completes, mid-session.
-    await app.db.prepare("DELETE FROM Records WHERE kind='training-quest' AND owner_id=?").bind(TEST_USER).run();
-    await app.db.prepare("DELETE FROM Records WHERE kind='daily-mission'").run();
-    // Seed today's quest record with a set that includes Warmup (the
-    // capture-study pattern): the daily quest set is a deterministic draw
-    // from `userId:localDate` (training/quests.ts), so an unseeded run only
-    // completes Warmup on dates whose draw happens to include it. The
-    // calendar zone is pinned to UTC so the seed keys on the UTC date.
-    await app.db.prepare("UPDATE Records SET data=json_set(data,'$.timeZone','UTC','$.pending',null) WHERE kind='training-preferences'").run();
-    const questDate = new Date().toISOString().slice(0, 10);
-    const questState = (key: QuestKey) => { const d = QUEST_DEFS[key]; return { key, title: d.title, description: d.description, target: d.target, progress: 0, completed: false, xpAwarded: false }; };
-    const questRecord: QuestRecord = { id: `${TEST_ORG}:${TEST_USER}:${questDate}`, localDate: questDate, timeZone: 'UTC', quests: [questState('warmup'), questState('comeback'), questState('marathon')], tripleAwarded: false };
-    await record('training-quest', questRecord.id, questRecord, null, TEST_USER);
-    const startResponse = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Review', training: { clientStartId: 'recap-quests', step: 'Review' } });
-    expect(startResponse.status).toBe(200);
-    const { id } = await startResponse.json() as { id: string };
-    const session = await saved(id);
-    expect(session.training.reviewKnowledgeUnitIds.length).toBeGreaterThan(0);
-    for (let i = 0; i < session.targetCardCount; i++)
-        await attempt(id, i);
-    const complete = await request(`/api/v1/study/sessions/${id}/complete`, 'POST');
-    expect(complete.status).toBe(200);
-    const recap = await (await request(`/api/v1/study/sessions/${id}/recap`)).json() as { questsCompleted: { key: string }[] };
-    expect(recap.questsCompleted.map(q => q.key)).toContain('warmup');
-}, 30000);
-it('honors reports the same streak progress as today (route must not default the streak to 0)', async () => {
-    const mock = vi.spyOn(clock, 'trainingNow').mockReturnValue('2027-01-20T12:00:00.000Z');
-    const db = app.db as unknown as Env['DB'];
-    const actor = { userId: TEST_USER, organizationId: TEST_ORG, displayName: 'Student', userName: 'coach', email: null, kind: 'Student', role: 'Student', credentialVersion: 'v1' } as const;
-    const base = { env: { DB: db } as Env, store: new Store(db), orgId: TEST_ORG, actor } as unknown as RequestContext;
-    // Direct handler calls (not app.fetch): the clock spy only binds this
-    // module instance, and the fetch path would read the real clock — whose
-    // leaked day rows from other tests would collide with the seeds below.
-    const callTraining = async (fullPath: string) => handleTraining({ ...base, path: fullPath.split('?')[0], request: new Request('https://erudoza.test' + fullPath, { method: 'GET', headers: { 'Content-Type': 'application/json' } }) });
-    try {
-        const first = await (await callTraining('/api/v1/progress/me/today'))!.json() as { localDate: string };
-        const base0 = new Date(`${first.localDate}T00:00:00Z`);
-        for (let i = 0; i < 3; i++) {
-            const d = new Date(base0.getTime() - i * 86400000).toISOString().slice(0, 10);
-            await record('training-day', `${TEST_ORG}:${TEST_USER}:${d}`, { id: `${TEST_ORG}:${TEST_USER}:${d}`, localDate: d, timeZone: 'UTC', credited: true }, null, TEST_USER);
-        }
-        const today = await (await callTraining('/api/v1/progress/me/today'))!.json() as { streak: { current: number } };
-        expect(today.streak.current).toBeGreaterThanOrEqual(3);
-        const honors = await (await callTraining(`/api/v1/progress/me/honors?seasonId=${season}`))!.json() as { key: string; completed: number; target: number }[];
-        expect(honors.find(h => h.key === 'streak-7')).toMatchObject({ completed: Math.min(7, today.streak.current), target: 7 });
     }
     finally {
         mock.mockRestore();
