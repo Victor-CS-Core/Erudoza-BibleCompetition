@@ -107,14 +107,14 @@ describe("ProgressPage recorded evidence", () => {
     vi.mocked(trainingApi.journey).mockResolvedValue({ seasonId: "season-1", scopeVersion: "scope-1", after: null, chapters: [] });
     vi.mocked(api.studentProgress).mockResolvedValue(progress({ studentDisplayName: "Daniel Student", reviewDueCount: 2 }));
   });
-  it.each(["/student/progress", "/admin/seasons/season-1/students/student-1/progress"])("shows training difficulty prerequisites at %s",async path=>{
+  it.each(["/student/progress", "/admin/seasons/season-1/students/student-1/progress"])("shows coach difficulty prerequisites at %s",async path=>{
     const data=progress({assignments:[{difficulty:"Standard"} as Progress['assignments'][number]]});
     vi.mocked(api.progress).mockResolvedValue(data);vi.mocked(api.studentProgress).mockResolvedValue(data);
     renderProgress(path);
     // Scoring detail lives in the HelpTip now, not visible paragraphs.
     fireEvent.click(await screen.findByRole("button", { name: "About passage scoring" }));
-    expect(screen.getByText(/Training difficulty: Standard/)).toBeVisible();
-    expect(screen.getByText(/At Foundation, wording mastery tops out at 70/)).toHaveTextContent("At Standard and Advanced, wording mastery can climb to 100");
+    expect(screen.getByText(/Coach-set difficulty: Standard/)).toBeVisible();
+    expect(screen.getByText(/Foundation wording evidence stops at 40/)).toHaveTextContent("Standard at 70");
     expect(screen.getByText(/Advanced mastery challenges require/)).toHaveTextContent("Your difficulty does not change automatically");
   });
   it("shows real learner records without trusting an old route-state recap", async () => {
@@ -129,7 +129,7 @@ describe("ProgressPage recorded evidence", () => {
     expect(screen.getByTestId("progress-attempts")).toHaveTextContent("3");
     expect(screen.getByTestId("progress-mastery")).toHaveTextContent("Daniel 1:1");
     expect(screen.getByTestId("progress-mastery")).toHaveTextContent("80");
-    expect(screen.getByTestId("recent-attempts")).toHaveTextContent("Fill in the Blank");
+    expect(screen.getByTestId("recent-attempts")).toHaveTextContent("Missing Words");
     expect(screen.getByTestId("progress-recent")).toHaveTextContent("100%");
     expect(screen.queryByTestId("progress-mastery-pathway")).not.toBeInTheDocument();
     expect(screen.queryByTestId("progress-field-guide-chrome")).not.toBeInTheDocument();
@@ -170,7 +170,7 @@ describe("ProgressPage recorded evidence", () => {
   it("lets a student act on due reviews in the recorded season", async () => {
     vi.mocked(api.progress).mockResolvedValue(progress({ reviewDueCount: 2 }));
     renderProgress("/student/progress");
-    expect(await screen.findByRole("link", { name: "Start due reviews" })).toHaveAttribute("href", "/student/study?mode=Review&format=Memory&seasonId=season-1");
+    expect(await screen.findByRole("link", { name: "Start due reviews" })).toHaveAttribute("href", "/student/study?mode=Review&seasonId=season-1");
   });
   it("keeps review actions unavailable for an inactive season", async () => {
     vi.mocked(api.progress).mockResolvedValue(progress({ reviewDueCount: 2, seasonStatus: "Draft" }));
@@ -181,7 +181,7 @@ describe("ProgressPage recorded evidence", () => {
   it("shows empty evidence honestly", async () => {
     vi.mocked(api.progress).mockResolvedValue(progress({ recentAttempts: [], mastery: [], attemptCount: 0 }));
     renderProgress("/student/progress");
-    expect(await screen.findByText("Nothing here yet — your answers show up after your first session.")).toBeInTheDocument();
+    expect(await screen.findByText("No attempts yet.")).toBeInTheDocument();
     expect(screen.getByText(/No passage progress yet/)).toBeInTheDocument();
     expect(screen.getByTestId("progress-recent")).toHaveTextContent("—");
   });

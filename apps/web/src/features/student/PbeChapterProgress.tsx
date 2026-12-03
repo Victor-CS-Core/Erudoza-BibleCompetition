@@ -1,6 +1,5 @@
 import type { ProgressAction, ProgressRow } from '../../api/pbeTypes';
 import { Badge, Button, Panel, ProgressMeter } from '../../components/ui';
-import { StatTile } from '../../components/game/GameLayer';
 import { evidenceDate } from './trainingAssets';
 
 function readinessLabel(progress: ProgressRow) {
@@ -26,13 +25,13 @@ export function PbeChapterProgress({ progress, onAction, onOpenGroups }: {
     <p>{counts.questionCoveredPassages} of {counts.assignedPassages} {units} have questions</p>
     {counts.totalTargets > 0 ? <>
       <ProgressMeter label={`${progress.label} targets practiced`} value={counts.practicedTargets} max={counts.totalTargets} />
-      <dl className="game-stat-grid pbe-chapter-stats">
-        <StatTile label="Recalled" value={counts.recalledTargets} context={`of ${counts.totalTargets}`} />
-        <StatTile label="Retained" value={counts.retainedTargets} context={`of ${counts.totalTargets}`} />
-        <StatTile label="Due or repair" value={counts.dueTargets} />
+      <dl className="pbe-chapter-counts">
+        <div><dt>Recalled</dt><dd>{counts.recalledTargets} of {counts.totalTargets}</dd></div>
+        <div><dt>Retained</dt><dd>{counts.retainedTargets} of {counts.totalTargets}</dd></div>
+        <div><dt>Due or repair</dt><dd>{counts.dueTargets}</dd></div>
       </dl>
     </> : <p>No eligible targets yet</p>}
-    {counts.missingVariantTargets > 0 && <p><small>{counts.missingVariantTargets} {counts.missingVariantTargets === 1 ? 'target needs' : 'targets need'} one more recall question before they count as remembered for good.</small></p>}
+    {counts.missingVariantTargets > 0 && <p><small>{counts.missingVariantTargets} {counts.missingVariantTargets === 1 ? 'target needs' : 'targets need'} another current recall-question variant before retention can be established.</small></p>}
     {progress.stamp && <div className="pbe-chapter-stamp" data-testid="chapter-stamp">
       <Badge tone="success">Dated stamp</Badge>
       <strong>{progress.stamp.label}</strong>
@@ -40,7 +39,7 @@ export function PbeChapterProgress({ progress, onAction, onOpenGroups }: {
       <time dateTime={progress.stamp.earnedAtUtc}>{evidenceDate(progress.stamp.earnedAtUtc)}</time>
       {progress.stamp.matchesCurrentScope === false && <small>Earned for an earlier assigned scope.</small>}
     </div>}
-    {progress.hasHistoricalStamps && !progress.stamp && <p><small>You earned a stamp for an earlier assignment. See stamp history for the details.</small></p>}
+    {progress.hasHistoricalStamps && !progress.stamp && <p><small>A dated stamp exists for an earlier assignment or rule. See stamp history for its saved scope.</small></p>}
     <div className="training-controls">
       {progress.actions.map(action => <Button key={`${action.mode}:${action.progressScope.key}`} variant={action.mode === 'Practice' ? 'primary' : 'secondary'} onClick={() => onAction(action)}>{action.label}</Button>)}
       {progress.kind === 'Chapter' && onOpenGroups && <Button variant="ghost" onClick={() => onOpenGroups(progress.key)}>View passage groups</Button>}

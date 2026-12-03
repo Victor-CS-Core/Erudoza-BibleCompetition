@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError } from "../../api/client";
@@ -17,9 +17,6 @@ vi.mock("../../api/client", async importOriginal => ({
     submitAttempt: vi.fn(),
     completeSession: vi.fn(),
     resumeSession: vi.fn(),
-    shuffleSession: vi.fn(),
-    reblankCard: vi.fn(),
-    fixSpelling: vi.fn(),
   },
 }));
 
@@ -109,8 +106,6 @@ describe("StudyPage Field Guide Academy honesty", () => {
     renderStudy("/student/study?mode=Practice&format=Memory");
     const warmup=await screen.findByRole("button",{name:"Start Memory warmup"});
     expect(api.startSession).not.toHaveBeenCalled();
-    // R1: choosing a purpose is pre-session — no session-active marker.
-    expect(document.querySelector("[data-session-active]")).toBeNull();
     expect(screen.queryByRole("button",{name:"Start Advanced mastery challenge"})).not.toBeInTheDocument();
     fireEvent.click(warmup);
     await waitFor(()=>expect(api.startSession).toHaveBeenCalledWith("season-1","Practice",expect.any(Object),"Memory","Warmup"));
@@ -120,7 +115,7 @@ describe("StudyPage Field Guide Academy honesty", () => {
     renderStudy("/student/study?mode=Practice&format=Memory");
     fireEvent.click(await screen.findByRole("button",{name:"Start Advanced mastery challenge"}));
     await waitFor(()=>expect(api.startSession).toHaveBeenCalledWith("season-1","Practice",expect.any(Object),"Memory","Advanced"));
-    expect(screen.queryByText("Memory activities are study aids. Verse Builder practices sequence, not exact-word recall.")).not.toBeInTheDocument();
+    expect(await screen.findByText("Memory activities are study aids. Verse Builder practices sequence, not exact-word recall.")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Optional full-verse recitation"));
     expect(screen.getByLabelText("Your private recitation practice")).toBeInTheDocument();
   });
@@ -129,7 +124,7 @@ describe("StudyPage Field Guide Academy honesty", () => {
     renderStudy("/student/study?mode=Review");
 
     expect(await screen.findByTestId("academy-track-unavailable")).toHaveTextContent(
-      "Nothing is due for review right now.",
+      "No passages are due for review.",
     );
     expect(screen.getByTestId("academy-session-kicker")).toHaveTextContent("Due review");
     expect(api.startSession).not.toHaveBeenCalled();
@@ -148,7 +143,7 @@ describe("StudyPage Field Guide Academy honesty", () => {
     vi.mocked(api.startSession).mockRejectedValueOnce(new Error("offline"));
     const router = renderStudy("/student/study?mode=Practice&startId=retry-intent&step=Practice");
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    await screen.findByRole("group",{name:"Fill-in-the-blank passage"});
+    await screen.findByRole("group",{name:"Passage with missing words"});
     await waitFor(() => expect(router.state.location.search).toContain("sessionId=session-1"));
     const calls = vi.mocked(api.startSession).mock.calls;
     expect(calls).toHaveLength(2);
@@ -161,7 +156,7 @@ describe("StudyPage Field Guide Academy honesty", () => {
     renderStudy("/student/study?mode=Review");
 
     expect(await screen.findByTestId("academy-track-unavailable")).toHaveTextContent(
-      "Review opens once your season starts.",
+      "Reviews open when this season is Active.",
     );
     expect(screen.getByTestId("study-page-title")).toBeInTheDocument();
     expect(screen.getByTestId("academy-session-kicker")).toHaveTextContent("Due review");
@@ -189,7 +184,7 @@ describe("StudyPage Field Guide Academy honesty", () => {
     renderStudy("/student/study?mode=Practice");
 
     expect(await screen.findByTestId("academy-track-unavailable")).toHaveTextContent(
-      "Learn opens once your season starts.",
+      "Learner drill opens when this season is Active.",
     );
     expect(screen.getByTestId("study-page-title")).toBeInTheDocument();
     expect(screen.getByTestId("academy-session-kicker")).toHaveTextContent("Learner drill");
@@ -202,7 +197,7 @@ describe("StudyPage Field Guide Academy honesty", () => {
     renderStudy("/student/study?mode=Simulation");
 
     expect(await screen.findByTestId("academy-track-unavailable")).toHaveTextContent(
-      "Rehearse opens once your season starts.",
+      "Rehearsal opens when this season is Active.",
     );
     expect(screen.getByTestId("academy-session-kicker")).toHaveTextContent("Rehearsal");
     expect(api.startSession).not.toHaveBeenCalled();
@@ -234,10 +229,8 @@ describe("StudyPage Field Guide Academy honesty", () => {
     renderStudy("/student/study?mode=Practice");
 
     expect(await screen.findByTestId("study-page-title")).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Fill in the Blank" })).toBeInTheDocument();
-    // Season details stay off the activity screen (Task B): no season name in the header.
-    expect(screen.queryByTestId("current-season")).not.toBeInTheDocument();
-    expect(screen.queryByText("Daniel 2026")).not.toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Missing Words" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("current-season")).toHaveTextContent("Daniel 2026"));
     expect(screen.getByTestId("academy-session-kicker")).toHaveTextContent("Learner drill");
     expect(screen.queryByLabelText("DUE")).not.toBeInTheDocument();
     await waitFor(() => expect(api.startSession).toHaveBeenCalledWith("season-1", "Practice", expect.objectContaining({ clientStartId: expect.any(String), timeZone: expect.any(String) })));
@@ -260,26 +253,22 @@ describe("StudyPage Field Guide Academy honesty", () => {
     });
     renderStudy("/student/study?mode=Practice");
 
-    // The activity name lives in the page heading only (not repeated in the card header).
-    expect(await screen.findByRole("heading", { name: "Verse Builder" })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("academy-activity-name")).toHaveTextContent("Verse Builder"));
     expect(screen.getByTestId("challenge-prompt")).toHaveTextContent("Build the verse");
     expect(screen.getByTestId("challenge-prompt").tagName).toBe("H2");
     expect(screen.getByTestId("challenge-card")).toHaveTextContent("Daniel 1:2");
-    expect(screen.queryByTestId("academy-activity-name")).not.toBeInTheDocument();
+    expect(screen.getByTestId("academy-activity-name")).not.toHaveTextContent("VerseBuilder");
     await waitFor(() => expect(api.startSession).toHaveBeenCalledWith("season-1", "Practice", expect.objectContaining({ clientStartId: expect.any(String), timeZone: expect.any(String) })));
   });
 
-  it("keeps season details off the activity screen", async () => {
+  it("keeps season context in a focused study header", async () => {
     vi.mocked(api.progress).mockResolvedValue(
       progress({ seasonStatus: "Active", reviewDueCount: 2, seasonName: "Daniel 2026" }),
     );
     renderStudy("/student/study?mode=Practice");
 
-    expect(await screen.findByTestId("study-page-title")).toBeInTheDocument();
-    await screen.findByTestId("challenge-card");
-    expect(screen.queryByTestId("current-season")).not.toBeInTheDocument();
-    expect(screen.queryByText("Daniel 2026")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Session difficulty/)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("current-season")).toHaveTextContent("Daniel 2026"));
+    expect(screen.getByTestId("study-page-title")).toBeInTheDocument();
   });
 
   it("keeps unavailable review copy on the Field Guide cover", async () => {
@@ -287,7 +276,7 @@ describe("StudyPage Field Guide Academy honesty", () => {
     renderStudy("/student/study?mode=Review");
 
     expect(await screen.findByTestId("academy-track-unavailable")).toHaveTextContent(
-      "Nothing is due for review right now.",
+      "No passages are due for review.",
     );
     expect(screen.getByTestId("study-page-title")).toBeInTheDocument();
     expect(screen.getByTestId("academy-session-kicker")).toHaveTextContent("Due review");
@@ -374,9 +363,9 @@ describe("StudyPage Bible Challenge density", () => {
     const card = await screen.findByTestId("challenge-card");
     expect(card).toHaveClass("ds-panel");
     expect(screen.queryByTestId("challenge-ribbon")).not.toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Fill in the Blank" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Missing Words" })).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole("group",{name:"Fill-in-the-blank passage"})).toHaveTextContent("In the Sermon on the Mount"),
+      expect(screen.getByRole("group",{name:"Passage with missing words"})).toHaveTextContent("In the Sermon on the Mount"),
     );
     expect(screen.getByRole("button", { name: "Check answer" })).toBeInTheDocument();
     expect(screen.getByTestId("complete-session")).toBeInTheDocument();
@@ -487,7 +476,7 @@ describe("Study submission recovery", () => {
     expect(screen.queryByTestId("next-card")).not.toBeInTheDocument();
     expect(api.startSession).not.toHaveBeenCalled();
     expect(api.nextCard).not.toHaveBeenCalled();
-    expect(screen.queryByText(/Session difficulty/)).not.toBeInTheDocument();
+    expect(screen.getByText("Session difficulty: Advanced")).toBeInTheDocument();
   });
   it("retries a pending answer from before refresh with the original payload", async () => {
     const payload = { clientSubmissionId: "original", challengeCardId: "pending", submittedAnswer: "answer", responseTimeMs: 123, hintsUsed: false };
@@ -533,7 +522,7 @@ describe("Study submission recovery", () => {
     const next = screen.getByTestId("next-card");
     expect(feedback.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(next).toHaveClass("ds-button-primary");
-    expect(screen.getByTestId("mastery-impact")).toHaveTextContent("Exact wording score: 18 / 100");
+    expect(screen.getByTestId("mastery-impact")).toHaveTextContent("Exact wording 18 / 100");
     expect(screen.getByTestId("submit-answer")).toBeDisabled();
     // Feedback keeps its status semantics but is no longer a heading; the prompt owns the card heading.
     expect(feedback).toHaveAttribute("role", "status");
@@ -548,7 +537,7 @@ describe("Study submission recovery", () => {
     fireEvent.click(await screen.findByTestId("true-false-true"));
     fireEvent.click(screen.getByTestId("submit-answer"));
     await screen.findByTestId("challenge-feedback");
-    expect(screen.getByTestId("mastery-impact")).toHaveTextContent("Recognition score: 10 / 100");
+    expect(screen.getByTestId("mastery-impact")).toHaveTextContent("Recognition 10 / 100");
     expect(screen.getByTestId("mastery-impact")).not.toHaveTextContent("exact wording");
   });
   it("reuses the identical submitted payload after an uncertain response", async () => {
@@ -588,55 +577,6 @@ describe("Study submission recovery", () => {
   });
 });
 
-describe("StudyPage Shuffle blanks", () => {
-  const cardBefore = { id: "card-1", sessionId: "session-1", activityType: "MissingWords", citation: "Genesis 1:1", prompt: "In the ____ created ____ earth", tokens: [
-    { index: 0, display: "In", hidden: false }, { index: 1, display: "the", hidden: false }, { index: 2, display: "____", hidden: true },
-    { index: 3, display: "created", hidden: false }, { index: 4, display: "____", hidden: true }, { index: 5, display: "earth", hidden: false },
-  ], sequence: 1, total: 2, blankShuffles: 0, blankShuffleLimit: 3 };
-  const cardAfter = { ...cardBefore, prompt: "In ____ God ____ heaven earth", tokens: [
-    { index: 0, display: "In", hidden: false }, { index: 1, display: "____", hidden: true }, { index: 2, display: "God", hidden: false },
-    { index: 3, display: "____", hidden: true }, { index: 4, display: "heaven", hidden: false }, { index: 5, display: "earth", hidden: false },
-  ], blankShuffles: 1 };
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(api.progress).mockResolvedValue(progress({ seasonStatus: "Active" }));
-    vi.mocked(api.resumeSession).mockResolvedValue({ session: { id: "session-1", seasonId: "season-1", mode: "Practice", status: "Active", targetCardCount: 2 }, card: cardBefore, attempt: null, summary: null });
-  });
-
-  it("re-deals the blanks on the same verse, clears the draft, and submits against the new pattern", async () => {
-    vi.mocked(api.reblankCard).mockResolvedValue(cardAfter);
-    vi.mocked(api.submitAttempt).mockResolvedValue({ attemptId: "attempt-1", isCorrect: true, evaluationResult: "Correct", canonicalAnswer: "the created", citation: "Genesis 1:1", sourceText: "In the God created heaven earth", masteryLevel: "Learning", exactWordingScore: 10, skillKey: "exactWording", skillLabel: "Exact wording", skillScore: 10, reviewDueAtUtc: null, alreadyProcessed: false, missingWordAnswers: [{ index: 1, text: "the" }, { index: 3, text: "created" }], missingWordResults: [{ index: 1, isCorrect: true, expected: "the" }, { index: 3, isCorrect: true, expected: "created" }] });
-    renderStudy("/student/study?sessionId=session-1&seasonId=season-1&mode=Practice");
-    await screen.findByTestId("challenge-card");
-    fireEvent.change(screen.getByRole("textbox", { name: "Blank 1 of 2" }), { target: { value: "God" } });
-    fireEvent.click(screen.getByTestId("shuffle-blanks"));
-    expect(await screen.findByTestId("reblank-note")).toBeInTheDocument();
-    expect(api.reblankCard).toHaveBeenCalledWith("session-1", "card-1");
-    // Same card, new pattern: the typed draft is gone and the blanks moved.
-    expect(screen.getByRole("textbox", { name: "Blank 1 of 2" })).toHaveValue("");
-    expect(screen.getByRole("textbox", { name: "Blank 2 of 2" })).toHaveValue("");
-    expect(screen.queryByDisplayValue("God")).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole("textbox", { name: "Blank 1 of 2" }), { target: { value: "the" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Blank 2 of 2" }), { target: { value: "created" } });
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    await waitFor(() => expect(api.submitAttempt).toHaveBeenCalledWith("session-1", expect.objectContaining({ challengeCardId: "card-1", missingWordAnswers: [{ index: 1, text: "the" }, { index: 3, text: "created" }], hintsUsed: false })));
-  });
-
-  it("disables Shuffle blanks once the card reaches its shuffle limit", async () => {
-    vi.mocked(api.resumeSession).mockResolvedValue({ session: { id: "session-1", seasonId: "season-1", mode: "Practice", status: "Active", targetCardCount: 2 }, card: { ...cardBefore, blankShuffles: 3 }, attempt: null, summary: null });
-    renderStudy("/student/study?sessionId=session-1&seasonId=season-1&mode=Practice");
-    await screen.findByTestId("challenge-card");
-    expect(screen.getByTestId("shuffle-blanks")).toBeDisabled();
-  });
-
-  it("does not offer Shuffle blanks in Simulation", async () => {
-    vi.mocked(api.resumeSession).mockResolvedValue({ session: { id: "session-1", seasonId: "season-1", mode: "Simulation", status: "Active", targetCardCount: 2 }, card: cardBefore, attempt: null, summary: null });
-    renderStudy("/student/study?sessionId=session-1&seasonId=season-1&mode=Simulation");
-    await screen.findByTestId("challenge-card");
-    expect(screen.queryByTestId("shuffle-blanks")).not.toBeInTheDocument();
-  });
-});
-
 vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ me: { organizationId: "org", userId: "student" } }) }));
 vi.mock("../../api/scripture", () => ({ scriptureApi: { assigned: vi.fn() } }));
 
@@ -655,52 +595,27 @@ describe("StudyPage assigned Scripture reading", () => {
     ] });
   });
 
-  it("resets the in-progress draft when the passage is opened during a from-memory activity", async () => {
+  it("preserves the draft answer and card while browsing, then records the existing hint flag", async () => {
     renderStudy("/student/study?mode=Practice");
     const answer = await screen.findByRole("textbox",{name:"Blank 1 of 1"});
     fireEvent.change(answer, { target: { value: "God" } });
     expect(scriptureApi.assigned).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Read passage" }));
-    // The reader opens focused on this card's passage — Genesis 2:1 is
-    // assigned too, but it is not what this card practices, so it is not
-    // shown until the learner deliberately browses the chapter.
-    const focused = await screen.findByTestId("reader-focused-passage");
-    expect(within(focused).getByText("In the beginning God created the heaven and the earth.")).toBeVisible();
-    expect(screen.queryByText("Thus the heavens and the earth were finished,")).not.toBeInTheDocument();
-    // The draft was cleared the moment the passage opened, with the warning.
-    expect(answer).toHaveValue("");
-    expect(screen.getByTestId("attempt-reset-note")).toHaveTextContent("restarted this activity");
-    fireEvent.click(screen.getByRole("button", { name: "Browse the full chapter instead" }));
     await screen.findByLabelText("Chapter");
     fireEvent.change(screen.getByLabelText("Chapter"), { target: { value: "2" } });
     fireEvent.change(screen.getByLabelText("Search assigned Scripture"), { target: { value: "Genesis 1:1" } });
     fireEvent.click(screen.getByRole("button", { name: "Hide passage" }));
+    expect(answer).toHaveValue("God");
     expect(api.startSession).toHaveBeenCalledTimes(1);
     expect(api.nextCard).toHaveBeenCalledTimes(1);
-    // Re-answer from scratch; the read flag still marks the attempt assisted.
-    fireEvent.change(answer, { target: { value: "God" } });
     fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
     await waitFor(() => expect(api.submitAttempt).toHaveBeenCalledWith("session-reader", expect.objectContaining({ missingWordAnswers: [{index:2,text:"God"}], challengeCardId: "read-card-1", hintsUsed: true })));
   });
 
-  it("does not reset a recognition activity when the passage is opened", async () => {
-    vi.mocked(api.nextCard).mockResolvedValue({ id: "read-card-tf", sessionId: "session-reader", activityType: "TrueFalse", citation: "Genesis 1:1", prompt: "According to Genesis 1:1, is this the verse? In the beginning God created", tokens: [], sequence: 1, total: 2 });
-    renderStudy("/student/study?mode=Practice");
-    fireEvent.click(await screen.findByTestId("true-false-true"));
-    fireEvent.click(screen.getByRole("button", { name: "Read passage" }));
-    await screen.findByTestId("reader-focused-passage");
-    expect(screen.queryByTestId("attempt-reset-note")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Hide passage" }));
-    // The selection survived browsing; the attempt is still marked assisted.
-    fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
-    await waitFor(() => expect(api.submitAttempt).toHaveBeenCalledWith("session-reader", expect.objectContaining({ submittedAnswer: "True", challengeCardId: "read-card-tf", hintsUsed: true })));
-  });
-
-  it("hides the scripture automatically when the next card is a from-memory activity", async () => {
+  it("counts an open reader for the next card without resetting its search", async () => {
     renderStudy("/student/study?mode=Practice");
     fireEvent.change(await screen.findByRole("textbox",{name:"Blank 1 of 1"}), { target: { value: "God" } });
     fireEvent.click(screen.getByRole("button", { name: "Read passage" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Browse the full chapter instead" }));
     const search = await screen.findByLabelText("Search assigned Scripture");
     fireEvent.change(search, { target: { value: "Genesis 2:1" } });
     fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
@@ -708,46 +623,10 @@ describe("StudyPage assigned Scripture reading", () => {
     vi.mocked(api.nextCard).mockResolvedValueOnce({ id: "read-card-2", sessionId: "session-reader", activityType: "MissingWords", citation: "Genesis 2:1", prompt: "Thus the ____", tokens: [{index:2,display:"____",hidden:true}], sequence: 2, total: 2 });
     fireEvent.click(screen.getByRole("button", { name: "Next card" }));
     await waitFor(() => expect(screen.getByTestId("card-progress")).toHaveTextContent("2 / 2"));
-    // The passage hid itself on arrival, with the warning shown.
-    expect(screen.getByRole("button", { name: "Read passage" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Hide passage" })).not.toBeInTheDocument();
-    expect(screen.getByTestId("reader-auto-hidden-note")).toHaveTextContent("answered from memory");
-    // The new card was never exposed to the open reader, so it is not assisted.
+    expect(search).toHaveValue("Genesis 2:1");
     fireEvent.change(screen.getByRole("textbox",{name:"Blank 1 of 1"}), { target: { value: "heavens" } });
     fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
-    await waitFor(() => expect(api.submitAttempt).toHaveBeenLastCalledWith("session-reader", expect.objectContaining({ challengeCardId: "read-card-2", hintsUsed: false })));
-  });
-
-  it("keeps the scripture open when the next card is a recognition activity", async () => {
-    renderStudy("/student/study?mode=Practice");
-    fireEvent.change(await screen.findByRole("textbox",{name:"Blank 1 of 1"}), { target: { value: "God" } });
-    fireEvent.click(screen.getByRole("button", { name: "Read passage" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Browse the full chapter instead" }));
-    const search = await screen.findByLabelText("Search assigned Scripture");
-    fireEvent.change(search, { target: { value: "Genesis 2:1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
-    await screen.findByTestId("challenge-feedback");
-    vi.mocked(api.nextCard).mockResolvedValueOnce({ id: "read-card-2", sessionId: "session-reader", activityType: "TrueFalse", citation: "Genesis 2:1", prompt: "According to Genesis 2:1, is this the verse? Thus the heavens", tokens: [], sequence: 2, total: 2 });
-    fireEvent.click(screen.getByRole("button", { name: "Next card" }));
-    await waitFor(() => expect(screen.getByTestId("card-progress")).toHaveTextContent("2 / 2"));
-    // Non-restricted: reader stays open, search preserved, no auto-hide note,
-    // and the open reader counts as assistance for this card as before.
-    expect(screen.getByRole("button", { name: "Hide passage" })).toBeInTheDocument();
-    expect(screen.queryByTestId("reader-auto-hidden-note")).not.toBeInTheDocument();
-    expect(search).toHaveValue("Genesis 2:1");
-    fireEvent.click(screen.getByTestId("true-false-true"));
-    fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
     await waitFor(() => expect(api.submitAttempt).toHaveBeenLastCalledWith("session-reader", expect.objectContaining({ challengeCardId: "read-card-2", hintsUsed: true })));
-  });
-
-  it("starts a resumed from-memory card with the scripture closed", async () => {
-    vi.mocked(api.resumeSession).mockResolvedValue({ session: { id: "session-reader", seasonId: "season-1", mode: "Practice", status: "Active", targetCardCount: 2 }, card: { id: "read-card-1", sessionId: "session-reader", activityType: "MissingWords", citation: "Genesis 1:1", prompt: "In the beginning ____", tokens: [{index:2,display:"____",hidden:true}], sequence: 1, total: 2 }, attempt: null, summary: null });
-    renderStudy("/student/study?sessionId=session-reader&seasonId=season-1&mode=Practice");
-    await screen.findByTestId("challenge-card");
-    // Reader open state is never persisted, so a resumed restricted card
-    // cannot arrive with the passage open.
-    expect(screen.getByRole("button", { name: "Read passage" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Hide passage" })).not.toBeInTheDocument();
   });
 
   it("preserves an uncertain submission's exact payload after opening the reader", async () => {
@@ -759,7 +638,7 @@ describe("StudyPage assigned Scripture reading", () => {
     const payload = vi.mocked(api.submitAttempt).mock.calls[0][1];
     expect(payload.hintsUsed).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Read passage" }));
-    await screen.findByTestId("reader-focused-passage");
+    await screen.findByLabelText("Chapter");
     fireEvent.click(screen.getByRole("button", { name: "Retry saved answer" }));
     await waitFor(() => expect(api.submitAttempt).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.submitAttempt).mock.calls[1][1]).toEqual(payload);
@@ -770,30 +649,6 @@ describe("StudyPage assigned Scripture reading", () => {
     await screen.findByRole("textbox",{name:"Blank 1 of 1"});
     expect(screen.queryByRole("button", { name: "Read passage" })).not.toBeInTheDocument();
     expect(scriptureApi.assigned).not.toHaveBeenCalled();
-  });
-
-  it("focuses the reader on the next verse for What Comes Next", async () => {
-    vi.mocked(api.nextCard).mockResolvedValue({ id: "read-card-wcn", sessionId: "session-reader", activityType: "WhatComesNext", citation: "Genesis 1:1", prompt: "What comes next after Genesis 1:1? Write the full next verse. In the beginning God created the heaven and the earth.", tokens: [], sequence: 1, total: 2 });
-    renderStudy("/student/study?mode=Practice");
-    await screen.findByText(/What comes next after Genesis 1:1/);
-    fireEvent.click(await screen.findByRole("button", { name: "Read passage" }));
-    // The practiced item is the verse after the cited one — that is the
-    // passage the reader opens on, not the cited verse and not the chapter.
-    const focused = await screen.findByTestId("reader-focused-passage");
-    expect(within(focused).getByRole("heading", { name: "Genesis 2:1" })).toBeInTheDocument();
-    expect(within(focused).getByText("Thus the heavens and the earth were finished,")).toBeVisible();
-    expect(within(focused).queryByText("In the beginning God created the heaven and the earth.")).not.toBeInTheDocument();
-  });
-
-  it("keeps the chapter browser for Reference Match, whose reference the card withholds", async () => {
-    vi.mocked(api.nextCard).mockResolvedValue({ id: "read-card-rm", sessionId: "session-reader", activityType: "ReferenceMatch", citation: "Assigned passage", prompt: "In the beginning God created the heaven and the earth.", tokens: [], sequence: 1, total: 2, choices: ["Genesis 1:1", "Genesis 2:1"] });
-    renderStudy("/student/study?mode=Practice");
-    await screen.findByTestId("challenge-prompt");
-    fireEvent.click(await screen.findByRole("button", { name: "Read passage" }));
-    // Identifying the reference is the activity itself, so the server
-    // sends no citation to focus on; the reader stays a chapter browser.
-    expect(await screen.findByLabelText("Chapter")).toBeVisible();
-    expect(screen.queryByTestId("reader-focused-passage")).not.toBeInTheDocument();
   });
 });
 
@@ -821,31 +676,13 @@ describe("StudyPage mode select", () => {
     expect(screen.getByRole("button", { name: "Memory" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.getByTestId("start-learn")).toHaveAttribute("href", expect.stringContaining("format=Memory"));
   });
-  it("the Review card follows the format toggle: PBE counts due PBE questions, Memory counts due passages", async () => {
-    vi.mocked(api.progress).mockResolvedValue(progress({ seasonStatus: "Active", pbeEnabled: true, reviewDueCount: 3 }));
-    vi.mocked(trainingApi.today).mockResolvedValue({ ...(today() as Record<string, unknown>), format: "Pbe", pbeReviewDueCount: 2 } as never);
-    renderStudy("/student/study?seasonId=season-1");
-    // Season default is PBE: the badge counts due PBE questions (2) — never
-    // the Memory mastery count (3) — and the start opens the PBE review.
-    const cta = await screen.findByTestId("start-review");
-    expect(cta).not.toBeDisabled();
-    expect(cta).toHaveAttribute("href", expect.stringContaining("mode=Review"));
-    expect(cta).toHaveAttribute("href", expect.stringContaining("format=Pbe"));
-    expect(screen.getByText("2 due")).toBeInTheDocument();
-    expect(screen.queryByText("3 due")).not.toBeInTheDocument();
-    // Switching to Memory swaps the count and the start to the Memory set.
-    fireEvent.click(screen.getByRole("button", { name: "Memory" }));
-    expect(await screen.findByText("3 due")).toBeInTheDocument();
-    expect(screen.getByTestId("start-review")).toHaveAttribute("href", expect.stringContaining("format=Memory"));
-    expect(screen.getByTestId("start-learn")).toHaveAttribute("href", expect.stringContaining("format=Memory"));
-  });
   it("disables Review with an honest reason when no passages are due", async () => {
     renderStudy("/student/study?seasonId=season-1&format=Memory");
     await screen.findByRole("heading", { name: "Review" });
     const reviewCta = screen.getByTestId("start-review");
     expect(reviewCta).toBeDisabled();
     expect(reviewCta).toHaveAttribute("aria-describedby", "study-blocked-review");
-    expect(screen.getByText("Nothing is due for review right now.", { selector: "#study-blocked-review" })).toBeInTheDocument();
+    expect(screen.getByText("No passages are due for review.", { selector: "#study-blocked-review" })).toBeInTheDocument();
     expect(api.startSession).not.toHaveBeenCalled();
   });
   it("enables Review with the due count when passages are due", async () => {
@@ -854,21 +691,22 @@ describe("StudyPage mode select", () => {
     const cta = await screen.findByTestId("start-review");
     expect(cta).not.toBeDisabled();
     expect(cta).toHaveAttribute("href", expect.stringContaining("mode=Review"));
-    expect(screen.getByText("3 due")).toBeInTheDocument();
+    expect(screen.getByText("3 passages due for another pass")).toBeInTheDocument();
   });
   it("shows the streak and XP ticker from the game layer", async () => {
     renderStudy("/student/study?seasonId=season-1&format=Memory");
     expect(await screen.findByTestId("study-ticker-streak")).toHaveTextContent("5");
-    expect(screen.getByTestId("study-ticker-xp")).toHaveTextContent("Level 3");
+    expect(screen.getByTestId("study-ticker-xp")).toHaveTextContent("Rank 3");
   });
   it("explains the mode rules without starting a session", async () => {
     renderStudy("/student/study?seasonId=season-1&format=Memory");
-    expect(await screen.findByRole("heading", { name: "Choose your training" })).toBeInTheDocument();
-    expect(screen.getByText("Competition conditions — no aids, typed answers only. Each answer is checked as you go.")).toBeInTheDocument();
-    expect(screen.getByText("Learn your passage with memory games and drills.")).toBeInTheDocument();
-    expect(screen.getByText(/See how each mode works in the Help Center/)).toBeInTheDocument();
-    expect(screen.getByText("Just read and explore — no session, no score.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "See how each mode works in the Help Center" })).toHaveAttribute("href", "/help#wiki-study-and-practice");
+    expect(await screen.findByRole("heading", { name: "Which mode should I pick?" })).toBeInTheDocument();
+    expect(screen.getByText("Competition conditions — no aids, timed answers, results at the end. Like the real event.")).toBeInTheDocument();
+    expect(screen.getByText(/use it when a passage is new/)).toBeInTheDocument();
+    expect(screen.getByText(/use it when passages come due/)).toBeInTheDocument();
+    expect(screen.getByText(/use it when you want competition conditions/)).toBeInTheDocument();
+    expect(screen.getByText("Reading in the Scripture Library never starts a session and is never scored.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "More detail in the Help Center" })).toHaveAttribute("href", "/help#wiki-study-and-practice");
   });
   it("starts today's drill from the Learn card in the chosen format", async () => {
     vi.mocked(api.startSession).mockResolvedValue({ id: "session-1", seasonId: "season-1", status: "Active", mode: "Practice", targetCardCount: 8 });
@@ -897,7 +735,7 @@ describe("StudyPage session framing", () => {
 
   it("frames Learn as coached practice with labeled aids and a single way back", async () => {
     renderStudy("/student/study?mode=Practice");
-    await screen.findByRole("heading", { name: "Fill in the Blank" });
+    await screen.findByRole("heading", { name: "Missing Words" });
     expect(screen.getByText("Learn · coached practice")).toBeInTheDocument();
     expect(screen.getByLabelText("Learning aids")).toBeInTheDocument();
     expect(screen.getByTestId("academy-session-kicker")).toBeInTheDocument();
@@ -918,9 +756,7 @@ describe("StudyPage session framing", () => {
     expect(banner).toHaveTextContent("Back for another pass");
     expect(banner).toHaveTextContent("last practiced yesterday");
     expect(banner).toHaveTextContent("last score 72%");
-    // The due-position line duplicated the card progress ("1 / 8") and was removed.
-    expect(screen.queryByTestId("study-due-label")).not.toBeInTheDocument();
-    expect(banner).not.toHaveTextContent("Daniel 1:1");
+    expect(screen.getByTestId("study-due-label")).toHaveTextContent("Due passage 1 of 8");
   });
 
   it("falls back to an honest due reason when no history matches the passage", async () => {
@@ -930,10 +766,10 @@ describe("StudyPage session framing", () => {
     expect(banner).not.toHaveTextContent("last practiced");
   });
 
-  it("frames Simulation as challenge mode without learning aids", async () => {
+  it("frames Simulation as exam mode without learning aids", async () => {
     renderStudy("/student/study?mode=Simulation");
     await screen.findByTestId("exam-mode-banner");
-    expect(screen.getByText("Rehearse · challenge mode")).toBeInTheDocument();
+    expect(screen.getByText("Rehearse · exam mode")).toBeInTheDocument();
     expect(screen.getByTestId("exam-mode-banner")).toHaveTextContent("Typed answers only");
     expect(screen.queryByLabelText("Learning aids")).not.toBeInTheDocument();
   });
@@ -945,7 +781,7 @@ describe("StudyPage session framing", () => {
     fireEvent.click(screen.getByRole("button", { name: "Read passage" }));
     fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
     await screen.findByTestId("challenge-feedback");
-    expect(screen.getByTestId("assistance-note")).toHaveTextContent("You opened the reader on this one");
+    expect(screen.getByTestId("assistance-note")).toHaveTextContent("Assisted attempt");
   });
 
   it("labels feedback as unaided when the reader stayed closed", async () => {
@@ -954,369 +790,6 @@ describe("StudyPage session framing", () => {
     fireEvent.change(answer, { target: { value: "Daniel" } });
     fireEvent.click(screen.getByRole("button", { name: "Check answer" }));
     await screen.findByTestId("challenge-feedback");
-    expect(screen.getByTestId("assistance-note")).toHaveTextContent("You did this one from memory");
-  });
-});
-
-describe("StudyPage word-level answer diff", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(api.progress).mockResolvedValue(progress({ seasonStatus: "Active" }));
-    vi.mocked(trainingApi.today).mockResolvedValue(today());
-    vi.mocked(api.startSession).mockResolvedValue({ id: "session-1", seasonId: "season-1", status: "Created", mode: "Practice", targetCardCount: 8 });
-    vi.mocked(api.nextCard).mockResolvedValue({
-      id: "card-wcn", sessionId: "session-1", activityType: "WhatComesNext",
-      prompt: "What comes next after Mark 1:4? Write the full next verse.",
-      citation: "Mark 1:5", tokens: [], sequence: 1, total: 8,
-    });
-  });
-
-  it("highlights the missed word in the correct verse and explains it in words", async () => {
-    vi.mocked(api.submitAttempt).mockResolvedValue({
-      attemptId: "a1", isCorrect: false, score: 82, evaluationResult: "Partial",
-      canonicalAnswer: "went out to him and were baptized",
-      citation: "Mark 1:5", sourceText: "went out to him and were baptized",
-      submittedAnswer: "went to him and were baptized",
-      masteryLevel: "Learning", exactWordingScore: 10, skillKey: "sequence", skillLabel: "Sequence", skillScore: 82,
-      reviewDueAtUtc: "2026-11-22T00:00:00.000Z", alreadyProcessed: false,
-    });
-    renderStudy("/student/study?mode=Practice&seasonId=season-1");
-    fireEvent.change(await screen.findByRole("textbox", { name: "Type the next verse" }), { target: { value: "went to him and were baptized" } });
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    const diff = await screen.findByTestId("answer-diff");
-    const missed = diff.querySelector(".diff-missed");
-    expect(missed?.textContent).toBe("out");
-    expect(diff.querySelectorAll(".diff-extra")).toHaveLength(0);
-    expect(screen.getByTestId("answer-diff-summary")).toHaveTextContent("1 missed word is underlined");
-    // The highlighted verse replaces the plain correct-text block.
-    expect(screen.getByTestId("feedback-source").querySelector(".diff-missed")?.textContent).toBe("out");
-  });
-
-  it("calls out a spelling slip by name instead of missed+extra", async () => {
-    vi.mocked(api.submitAttempt).mockResolvedValue({
-      attemptId: "a2", isCorrect: false, score: 90, evaluationResult: "Partial",
-      canonicalAnswer: "went out to him and were baptized",
-      citation: "Mark 1:5", sourceText: "went out to him and were baptized",
-      submittedAnswer: "went out to him and were baptised",
-      masteryLevel: "Learning", exactWordingScore: 10, skillKey: "sequence", skillLabel: "Sequence", skillScore: 90,
-      reviewDueAtUtc: "2026-11-22T00:00:00.000Z", alreadyProcessed: false,
-    });
-    renderStudy("/student/study?mode=Practice&seasonId=season-1");
-    fireEvent.change(await screen.findByRole("textbox", { name: "Type the next verse" }), { target: { value: "went out to him and were baptised" } });
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    const diff = await screen.findByTestId("answer-diff");
-    expect(diff.querySelector(".diff-spelling")?.textContent).toBe("baptized");
-    expect(diff.querySelectorAll(".diff-missed")).toHaveLength(0);
-    expect(screen.getByTestId("answer-diff-summary")).toHaveTextContent("Spelling: you wrote “baptised” for “baptized”");
-  });
-});
-
-describe("StudyPage activity improvements (Q1-Q4, B1)", () => {
-  const blankCard = {
-    id: "card-1", sessionId: "session-1", activityType: "MissingWords",
-    prompt: "In the beginning ____ created the heaven and the earth.",
-    citation: "Genesis 1:1", tokens: [{ index: 2, display: "____", hidden: true }], sequence: 1, total: 8,
-  };
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(api.progress).mockResolvedValue(progress({ seasonStatus: "Active" }));
-    vi.mocked(trainingApi.today).mockResolvedValue(today());
-    vi.mocked(api.startSession).mockResolvedValue({ id: "session-1", seasonId: "season-1", status: "Created", mode: "Practice", targetCardCount: 8 });
-    vi.mocked(api.nextCard).mockResolvedValue(blankCard);
-  });
-
-  it("Q2: names the deck shuffle 'Shuffle deck' and explains it as a deck shuffle", async () => {
-    vi.mocked(api.shuffleSession).mockResolvedValue({} as never);
-    renderStudy("/student/study?mode=Practice&seasonId=season-1");
-    await screen.findByRole("textbox", { name: "Blank 1 of 1" });
-    const deckButton = screen.getByRole("button", { name: "Shuffle deck" });
-    expect(screen.queryByRole("button", { name: "Shuffle" })).not.toBeInTheDocument();
-    fireEvent.click(deckButton);
-    expect(await screen.findByTestId("shuffle-note")).toHaveTextContent("Deck shuffled — the order of the remaining cards has changed. This card stays as it is.");
-  });
-
-  it("Q1: renders the spelling callout and styling for a flagged Fill in the Blank slot", async () => {
-    vi.mocked(api.submitAttempt).mockResolvedValue({
-      attemptId: "a-q1", isCorrect: false, evaluationResult: "Incorrect", canonicalAnswer: "baptized",
-      citation: "Genesis 1:1", sourceText: "In the beginning baptized created the heaven and the earth.",
-      masteryLevel: "Learning", exactWordingScore: 0, skillKey: "exactWording", skillLabel: "Exact wording", skillScore: 0,
-      reviewDueAtUtc: null, alreadyProcessed: false,
-      missingWordAnswers: [{ index: 2, text: "baptised" }],
-      missingWordResults: [{ index: 2, isCorrect: false, expected: "baptized", spelling: true }],
-    } as never);
-    renderStudy("/student/study?mode=Practice&seasonId=season-1");
-    fireEvent.change(await screen.findByRole("textbox", { name: "Blank 1 of 1" }), { target: { value: "baptised" } });
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    await screen.findByTestId("challenge-feedback");
-    expect(screen.getByTestId("missing-words-spelling")).toHaveTextContent("Spelling: you wrote “baptised” for “baptized” — a spelling slip, not a wrong word.");
-    expect(screen.getByRole("textbox", { name: "Blank 1 of 1" })).toHaveClass("diff-spelling");
-  });
-
-  it("B1: shows the earned XP and session streak in the feedback block", async () => {
-    vi.mocked(api.submitAttempt).mockResolvedValue({
-      attemptId: "a-b1", isCorrect: true, evaluationResult: "Correct", canonicalAnswer: "God",
-      citation: "Genesis 1:1", sourceText: "In the beginning God created the heaven and the earth.",
-      masteryLevel: "Learning", exactWordingScore: 18, skillKey: "exactWording", skillLabel: "Exact wording", skillScore: 18,
-      reviewDueAtUtc: null, alreadyProcessed: false, xpEarned: 10, sessionStreak: 4,
-    } as never);
-    renderStudy("/student/study?mode=Practice&seasonId=season-1");
-    fireEvent.change(await screen.findByRole("textbox", { name: "Blank 1 of 1" }), { target: { value: "God" } });
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    await screen.findByTestId("challenge-feedback");
-    expect(screen.getByTestId("session-xp-line")).toHaveTextContent("+10 XP · Session streak 4");
-  });
-
-  it("B1: hides the streak segment at streak 1 and the whole line for legacy results without xpEarned", async () => {
-    vi.mocked(api.submitAttempt).mockResolvedValue({
-      attemptId: "a-b1b", isCorrect: true, evaluationResult: "Correct", canonicalAnswer: "God",
-      citation: "Genesis 1:1", sourceText: "In the beginning God created the heaven and the earth.",
-      masteryLevel: "Learning", exactWordingScore: 18, skillKey: "exactWording", skillLabel: "Exact wording", skillScore: 18,
-      reviewDueAtUtc: null, alreadyProcessed: false, xpEarned: 10, sessionStreak: 1,
-    } as never);
-    renderStudy("/student/study?mode=Practice&seasonId=season-1");
-    fireEvent.change(await screen.findByRole("textbox", { name: "Blank 1 of 1" }), { target: { value: "God" } });
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    await screen.findByTestId("challenge-feedback");
-    expect(screen.getByTestId("session-xp-line")).toHaveTextContent("+10 XP");
-    expect(screen.getByTestId("session-xp-line")).not.toHaveTextContent("Session streak");
-    cleanup();
-
-    vi.mocked(api.submitAttempt).mockResolvedValue({
-      attemptId: "a-b1c", isCorrect: true, evaluationResult: "Correct", canonicalAnswer: "God",
-      citation: "Genesis 1:1", sourceText: "In the beginning God created the heaven and the earth.",
-      masteryLevel: "Learning", exactWordingScore: 18, skillKey: "exactWording", skillLabel: "Exact wording", skillScore: 18,
-      reviewDueAtUtc: null, alreadyProcessed: false,
-    });
-    renderStudy("/student/study?mode=Practice&seasonId=season-1");
-    fireEvent.change(await screen.findByRole("textbox", { name: "Blank 1 of 1" }), { target: { value: "God" } });
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    await screen.findByTestId("challenge-feedback");
-    expect(screen.queryByTestId("session-xp-line")).not.toBeInTheDocument();
-  });
-
-  it("Q3: offers the recitation comparison only after the card is checked, and renders the diff", async () => {
-    vi.mocked(api.submitAttempt).mockResolvedValue({
-      attemptId: "a-q3", isCorrect: true, evaluationResult: "Correct", canonicalAnswer: "God",
-      citation: "Genesis 1:1", sourceText: "In the beginning God created the heaven and the earth.",
-      masteryLevel: "Learning", exactWordingScore: 18, skillKey: "exactWording", skillLabel: "Exact wording", skillScore: 18,
-      reviewDueAtUtc: null, alreadyProcessed: false,
-    });
-    renderStudy("/student/study?mode=Practice&seasonId=season-1");
-    const blank = await screen.findByRole("textbox", { name: "Blank 1 of 1" });
-    const recitation = screen.getByLabelText("Your private recitation practice");
-    fireEvent.change(recitation, { target: { value: "In the beginning God created the heaven" } });
-    // Before the check there is no comparison affordance at all.
-    expect(screen.queryByRole("button", { name: "Compare your recitation" })).not.toBeInTheDocument();
-    fireEvent.change(blank, { target: { value: "God" } });
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    await screen.findByTestId("challenge-feedback");
-    fireEvent.click(screen.getByRole("button", { name: "Compare your recitation" }));
-    const compare = await screen.findByTestId("recitation-compare");
-    expect(compare.querySelector(".diff-missed")?.textContent).toBe("and");
-    expect(screen.getByTestId("recitation-compare-summary")).toHaveTextContent("3 missed words are underlined");
-  });
-
-  it("Q4: marks VerseBuilder chunks by placement in the checked feedback", async () => {
-    vi.mocked(api.nextCard).mockResolvedValue({
-      id: "card-vb", sessionId: "session-1", activityType: "VerseBuilder",
-      prompt: "Build the verse in the correct order.", citation: "Genesis 1:1",
-      tokens: [
-        { index: 0, display: "God created", hidden: false },
-        { index: 1, display: "In the beginning", hidden: false },
-        { index: 2, display: "the heaven and the earth", hidden: false },
-      ],
-      sequence: 1, total: 8,
-    });
-    vi.mocked(api.submitAttempt).mockResolvedValue({
-      attemptId: "a-q4", isCorrect: false, evaluationResult: "Partial", canonicalAnswer: "In the beginning God created the heaven and the earth",
-      citation: "Genesis 1:1", sourceText: "In the beginning God created the heaven and the earth",
-      submittedAnswer: "In the beginning the heaven and the earth God created",
-      masteryLevel: "Learning", exactWordingScore: 10, skillKey: "sequence", skillLabel: "Sequence", skillScore: 40,
-      reviewDueAtUtc: null, alreadyProcessed: false,
-    });
-    renderStudy("/student/study?mode=Practice&seasonId=season-1");
-    fireEvent.click(await screen.findByRole("button", { name: "Add In the beginning" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add the heaven and the earth" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add God created" }));
-    expect(screen.queryByTestId("chunk-placements")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    await screen.findByTestId("challenge-feedback");
-    const items = screen.getAllByTestId("chunk-placement");
-    expect(items.map(item => item.getAttribute("data-placement"))).toEqual(["correct-position", "wrong-position", "wrong-position"]);
-    expect(items[0]).toHaveTextContent("Right place");
-  });
-});
-
-describe("StudyPage phone layout (Option D)", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(max-width: 760px)", media: query, onchange: null, addEventListener: vi.fn(), removeEventListener: vi.fn(), addListener: vi.fn(), removeListener: vi.fn(), dispatchEvent: vi.fn() }));
-    vi.mocked(api.startSession).mockResolvedValue({
-      id: "session-1",
-      seasonId: "season-1",
-      status: "Created",
-      mode: "Practice",
-      targetCardCount: 8,
-    });
-    vi.mocked(api.nextCard).mockResolvedValue({
-      id: "card-1",
-      sessionId: "session-1",
-      activityType: "MissingWords",
-      prompt: "____",
-      citation: "Daniel 1:1",
-      tokens: [{ index: 2, display: "____", hidden: true }],
-      sequence: 1,
-      total: 8,
-    });
-    vi.mocked(api.progress).mockResolvedValue(progress({ seasonStatus: "Active" }));
-  });
-  afterEach(() => { vi.unstubAllGlobals(); });
-
-  it("docks check/finish in the bottom action dock and keeps shuffle tools in flow", async () => {
-    renderStudy("/student/study?mode=Practice");
-    // Wait for the card itself (the action row renders before it loads;
-    // Shuffle blanks only exists once the Fill in the Blank card is in).
-    const shuffle = await screen.findByTestId("shuffle-blanks");
-    const submit = screen.getByTestId("submit-answer");
-    const dock = submit.closest(".mobile-action-dock");
-    expect(dock).not.toBeNull();
-    expect(dock).toHaveAttribute("aria-label", "Session actions");
-    expect(screen.getByTestId("complete-session").closest(".mobile-action-dock")).toBe(dock);
-    // Secondary practice tools stay in the in-flow row, out of the dock.
-    expect(shuffle.closest(".mobile-action-dock")).toBeNull();
-    expect(shuffle.closest(".student-study-actions--secondary")).not.toBeNull();
-    // The dock mirrors the in-flow button states exactly (no answer yet = enabled for MissingWords).
-    expect(submit).not.toBeDisabled();
-    expect(screen.getByTestId("complete-session")).toBeDisabled();
-  });
-
-  it("marks the live session stage so the tab bar hides and the dock owns the bottom (R1)", async () => {
-    renderStudy("/student/study?mode=Practice");
-    const submit = await screen.findByTestId("submit-answer");
-    const stage = submit.closest(".er-study-stage");
-    expect(stage).toHaveAttribute("data-session-active", "true");
-    // The dock lives inside the marked stage, so the :has() chrome rules
-    // engage for exactly the session's lifetime.
-    expect(submit.closest(".mobile-action-dock")?.closest(".er-study-stage")).toBe(stage);
-  });
-});
-
-describe("StudyPage spelling second chance", () => {
-  const twoBlankCard = {
-    id: "card-1", sessionId: "session-1", activityType: "MissingWords",
-    prompt: "In the ____ ____ created the heaven and the earth.",
-    citation: "Genesis 1:1",
-    tokens: [
-      { index: 0, display: "In", hidden: false },
-      { index: 2, display: "____", hidden: true },
-      { index: 3, display: "____", hidden: true },
-    ],
-    sequence: 1, total: 8,
-  };
-  const gradedWithSlip = {
-    attemptId: "a-fix", isCorrect: false, evaluationResult: "Incorrect", canonicalAnswer: "baptized created",
-    citation: "Genesis 1:1", sourceText: "In the baptized created the heaven and the earth.",
-    masteryLevel: "Learning", exactWordingScore: 0, skillKey: "exactWording", skillLabel: "Exact wording", skillScore: 0,
-    reviewDueAtUtc: null, alreadyProcessed: false, xpEarned: 2, sessionStreak: 1,
-    missingWordAnswers: [{ index: 2, text: "baptised" }, { index: 3, text: "created" }],
-    missingWordResults: [
-      { index: 2, isCorrect: false, expected: "baptized", spelling: true },
-      { index: 3, isCorrect: true, expected: "created" },
-    ],
-    spellingEligible: [2],
-  };
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(api.progress).mockResolvedValue(progress({ seasonStatus: "Active" }));
-    vi.mocked(trainingApi.today).mockResolvedValue(today());
-    vi.mocked(api.startSession).mockResolvedValue({ id: "session-1", seasonId: "season-1", status: "Created", mode: "Practice", targetCardCount: 8 });
-    vi.mocked(api.nextCard).mockResolvedValue(twoBlankCard);
-    vi.mocked(api.submitAttempt).mockResolvedValue(gradedWithSlip as never);
-  });
-
-  async function gradeWithSlip() {
-    renderStudy("/student/study?mode=Practice&seasonId=season-1");
-    fireEvent.change(await screen.findByRole("textbox", { name: "Blank 1 of 2" }), { target: { value: "baptised" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Blank 2 of 2" }), { target: { value: "created" } });
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    await screen.findByTestId("challenge-feedback");
-  }
-
-  it("offers the fix only for spelling slips, re-opens only those blanks, and renders the corrected state", async () => {
-    vi.mocked(api.fixSpelling).mockResolvedValue({
-      attemptId: "a-fix", cardId: "card-1", alreadyProcessed: false,
-      answers: [{ index: 2, text: "baptized" }],
-      results: [{ index: 2, isCorrect: true, expected: "baptized", spelling: false }],
-      correctedCount: 1, effectiveScore: 50, xpEarned: 3,
-    } as never);
-    await gradeWithSlip();
-    fireEvent.click(await screen.findByTestId("fix-spelling"));
-    // Only the spelling blank re-opens; the correct blank stays locked as graded.
-    expect(screen.getByRole("textbox", { name: "Blank 1 of 2" })).not.toBeDisabled();
-    expect(screen.getByRole("textbox", { name: "Blank 2 of 2" })).toBeDisabled();
-    expect(screen.getByRole("textbox", { name: "Blank 2 of 2" })).toHaveValue("created");
-    fireEvent.change(screen.getByRole("textbox", { name: "Blank 1 of 2" }), { target: { value: "baptized" } });
-    fireEvent.click(screen.getByTestId("submit-spelling-fix"));
-    await waitFor(() => expect(api.fixSpelling).toHaveBeenCalledWith("session-1", expect.objectContaining({
-      challengeCardId: "card-1",
-      answers: [{ index: 2, text: "baptized" }],
-      clientSubmissionId: expect.any(String),
-    })));
-    const summary = await screen.findByTestId("spelling-fix-summary");
-    expect(summary).toHaveTextContent("Spelling fix: 1 blank corrected — partial credit · +3 XP");
-    expect(screen.getByRole("textbox", { name: "Blank 1 of 2" })).toHaveAttribute("data-spelling-corrected", "true");
-    expect(screen.getByTestId("missing-words-summary")).toHaveTextContent("1 of 2 correct · 1 fixed for spelling");
-    expect(screen.getByTestId("missing-words-spelling-fix")).toHaveTextContent("Spelling fixed: “baptized” — that blank earns partial credit now.");
-    expect(screen.queryByTestId("fix-spelling")).not.toBeInTheDocument();
-  });
-
-  it("shows the verse spelling and no partial credit when the fix still misses", async () => {
-    vi.mocked(api.fixSpelling).mockResolvedValue({
-      attemptId: "a-fix", cardId: "card-1", alreadyProcessed: false,
-      answers: [{ index: 2, text: "baptised" }],
-      results: [{ index: 2, isCorrect: false, expected: "baptized", spelling: true }],
-      correctedCount: 0, effectiveScore: 25, xpEarned: 0,
-    } as never);
-    await gradeWithSlip();
-    fireEvent.click(await screen.findByTestId("fix-spelling"));
-    fireEvent.click(screen.getByTestId("submit-spelling-fix"));
-    expect(await screen.findByTestId("spelling-fix-summary")).toHaveTextContent("No blanks corrected that time");
-    expect(screen.getByTestId("missing-words-spelling-fix")).toHaveTextContent("The verse says “baptized”.");
-    expect(screen.queryByTestId("fix-spelling")).not.toBeInTheDocument();
-  });
-
-  it("offers no fix when no blank was a spelling slip", async () => {
-    vi.mocked(api.submitAttempt).mockResolvedValue({
-      ...gradedWithSlip, spellingEligible: undefined,
-      missingWordResults: [
-        { index: 2, isCorrect: false, expected: "baptized" },
-        { index: 3, isCorrect: true, expected: "created" },
-      ],
-    } as never);
-    await gradeWithSlip();
-    expect(screen.queryByTestId("fix-spelling")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("spelling-fix-offer")).not.toBeInTheDocument();
-  });
-
-  it("offers no fix in Simulation even when the graded result names a slip", async () => {
-    vi.mocked(api.startSession).mockResolvedValue({ id: "session-1", seasonId: "season-1", status: "Created", mode: "Simulation", targetCardCount: 8 });
-    renderStudy("/student/study?mode=Simulation&seasonId=season-1");
-    fireEvent.change(await screen.findByRole("textbox", { name: "Blank 1 of 2" }), { target: { value: "baptised" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Blank 2 of 2" }), { target: { value: "created" } });
-    fireEvent.click(screen.getByTestId("submit-answer"));
-    await screen.findByTestId("challenge-feedback");
-    expect(screen.queryByTestId("fix-spelling")).not.toBeInTheDocument();
-  });
-});
-
-describe("session chrome CSS pins (R1)", () => {
-  it("hides the tab bar in-session, re-anchors the dock to the true bottom, and shrinks the shell padding", async () => {
-    const nodeFs = "node:" + "fs";
-    const { readFileSync } = (await import(/* @vite-ignore */ nodeFs)) as { readFileSync(path: string, encoding: string): string };
-    const cwd = (globalThis as { process?: { cwd(): string } }).process?.cwd() ?? ".";
-    const css = readFileSync(`${cwd}/src/styles/command-center.css`, "utf8");
-    expect(css).toContain('.command-app:has(.er-study-stage[data-session-active="true"]) .command-bottom-nav { display:none; }');
-    expect(css).toContain('.er-study-stage[data-session-active="true"] .mobile-action-dock { bottom:0; padding-bottom:calc(var(--er-space-2) + env(safe-area-inset-bottom,0px)); }');
-    expect(css).toContain('.command-app.training-app:has(.er-study-stage[data-session-active="true"]) { padding-bottom:calc(72px + env(safe-area-inset-bottom,0px)); }');
+    expect(screen.getByTestId("assistance-note")).toHaveTextContent("No reader assistance used");
   });
 });

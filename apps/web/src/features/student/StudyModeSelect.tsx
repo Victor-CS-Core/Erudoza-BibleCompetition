@@ -11,11 +11,9 @@ import {
   canStartAcademyTrack,
   resolveStudyFormat,
   STUDY_MODE_CARDS,
-  studyModeCardDescription,
   type StudyFormat,
   type StudyModeCard,
 } from "./academyTracks";
-import { PbeReadinessSection } from "./PbeReadinessSection";
 import "./student.css";
 
 function modeHref(seasonId: string | undefined, format: StudyFormat, card: StudyModeCard) {
@@ -58,12 +56,9 @@ export function StudyModeSelect() {
   };
 
   const quest = today.data?.quests?.find((item) => !item.completed);
-  // xpForNext is the XP REMAINING to the next level, so the level's span is
-  // into + remaining. Dividing by xpForNext alone overstated progress (39%
-  // instead of 28% at 612 XP) and hit 100% halfway through a level.
   const xpPct =
     today.data?.xp && today.data.xp.xpForNext > 0
-      ? Math.min(100, Math.round((today.data.xp.xpIntoLevel / (today.data.xp.xpIntoLevel + today.data.xp.xpForNext)) * 100))
+      ? Math.min(100, Math.round((today.data.xp.xpIntoLevel / today.data.xp.xpForNext) * 100))
       : 100;
   const gameLayer = today.data?.streak && today.data?.xp ? today.data : null;
 
@@ -83,11 +78,13 @@ export function StudyModeSelect() {
       </Notice>
     );
 
+  const seasonName = progress.data?.seasonName;
+
   return (
     <div className="er-study-select space-y-5">
       <PageHeader
         title="Choose your training"
-        description="Three ways to train: learn a passage, keep it fresh, or rehearse like the real competition."
+        description="One destination, three clear purposes: learn the passage, protect what you know, or rehearse under competition conditions."
       />
 
       {gameLayer && (
@@ -102,11 +99,11 @@ export function StudyModeSelect() {
           <div className="study-xp" data-testid="study-ticker-xp">
             <div className="study-xp-row">
               <strong>
-                Level {gameLayer.xp.level} · {gameLayer.xp.levelName}
+                Rank {gameLayer.xp.level} · {gameLayer.xp.levelName}
               </strong>
               <span>{gameLayer.xp.total} XP</span>
             </div>
-            <div className="study-xp-bar" role="progressbar" aria-valuenow={xpPct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to the next level">
+            <div className="study-xp-bar" role="progressbar" aria-valuenow={xpPct} aria-valuemin={0} aria-valuemax={100} aria-label="Progress to next rank">
               <span style={{ width: `${xpPct}%` }} />
             </div>
             {quest && (
@@ -121,7 +118,7 @@ export function StudyModeSelect() {
       <section aria-label="Training format" className="study-format">
         <div>
           <p className="study-format-label">Training format</p>
-          <p className="study-format-hint">Your season sets the default — switch anytime.</p>
+          <p className="study-format-hint">Your active season chooses the default; you can switch here.</p>
         </div>
         <div className="study-format-segment" role="group" aria-label="Training format">
           <button
@@ -146,39 +143,28 @@ export function StudyModeSelect() {
 
       <div className="study-mode-cards">
         {STUDY_MODE_CARDS.map((card) => {
-          // The Review card follows the selected format end to end: its
-          // start opens that format's review, its gate checks that format's
-          // due set, and its "N due" badge counts that same population —
-          // Memory counts due mastery passages (Progress.reviewDueCount),
-          // PBE counts due question targets (today's pbeReviewDueCount).
-          // A count must never describe the other system. (Count-driven
-          // entries elsewhere — HQ missions, the picker — stay pinned to
-          // Memory because their counts are the Memory set.)
-          const isReview = card.track === "review";
-          const pbeReviewDue = format === "Pbe" && today.data?.format === "Pbe" ? today.data.pbeReviewDueCount : undefined;
-          const canStart = isReview && format === "Pbe"
-            ? progress.data?.seasonStatus === "Active" && (pbeReviewDue ?? 0) > 0
-            : canStartAcademyTrack(card.track, progress.data);
-          const blockedReason = !canStart
-            ? isReview && format === "Pbe"
-              ? progress.data?.seasonStatus !== "Active"
-                ? "Review opens once your season starts."
-                : "No PBE questions are due for review right now."
-              : academyUnavailableCopy(card.track, progress.data)
-            : null;
-          const cardFormat: StudyFormat = format;
-          const rules = academyModeRules(card.track, cardFormat);
-          const reviewDueCount = isReview ? (format === "Pbe" ? pbeReviewDue : (progress.data?.reviewDueCount ?? 0)) : null;
+          const canStart = canStartAcademyTrack(card.track, progress.data);
+          const blockedReason = !canStart ? academyUnavailableCopy(card.track, progress.data) : null;
+          const rules = academyModeRules(card.track, format);
+          const reviewDueCount = card.track === "review" ? (progress.data?.reviewDueCount ?? 0) : null;
           const badge =
             card.track === "review"
-              ? reviewDueCount === undefined || reviewDueCount === null
-                ? null
-                : reviewDueCount > 0
-                  ? `${reviewDueCount} due`
-                  : "All caught up"
+              ? reviewDueCount && reviewDueCount > 0
+                ? `${reviewDueCount} due`
+                : "All caught up"
               : card.track === "learner"
                 ? "Aids on"
-                : "Challenge mode";
+                : "Exam mode";
+          const stateLine =
+            card.track === "review"
+              ? reviewDueCount && reviewDueCount > 0
+                ? `${reviewDueCount} passage${reviewDueCount === 1 ? "" : "s"} due for another pass`
+                : "No passages are due for review."
+              : card.track === "learner"
+                ? seasonName
+                  ? `Season: ${seasonName}`
+                  : "Today's assigned passage"
+                : "Ready when you are";
           return (
             <Panel key={card.track} className={`study-mode-card study-mode-card--${card.track}`}>
               <div className="study-mode-card-head">
@@ -187,17 +173,18 @@ export function StudyModeSelect() {
                 </span>
                 <div>
                   <h2>{card.title}</h2>
-                  {badge && <Badge>{badge}</Badge>}
+                  <Badge>{badge}</Badge>
                 </div>
               </div>
-              <p className="study-mode-card-desc">{studyModeCardDescription(card, format)}</p>
+              <p className="study-mode-card-desc">{card.description}</p>
               <ul className="study-rules" aria-label={`${card.title} rules`}>
                 {rules.map((rule) => (
                   <li key={rule}>{rule}</li>
                 ))}
               </ul>
+              <p className="study-mode-card-state">{stateLine}</p>
               {canStart ? (
-                <LinkButton to={modeHref(seasonId, cardFormat, card)} data-testid={card.ctaTestId}>
+                <LinkButton to={modeHref(seasonId, format, card)} data-testid={card.ctaTestId}>
                   {card.ctaLabel}
                 </LinkButton>
               ) : (
@@ -215,18 +202,32 @@ export function StudyModeSelect() {
         })}
       </div>
 
-      {format === "Pbe" && today.data?.format === "Pbe" && (
-        <PbeReadinessSection seasonId={seasonId} today={today.data} />
-      )}
-
       <p className="study-library-link">
         <Link to={libraryHref}>Browse the Scripture library</Link>
-        <span>Just read and explore — no session, no score.</span>
+        <span>Read and explore the source text — the library is unchanged.</span>
       </p>
 
-      <p className="study-why-more">
-        Not sure which to pick? <Link to="/help#wiki-study-and-practice">See how each mode works in the Help Center</Link>
-      </p>
+      <section className="study-why" aria-labelledby="study-which-heading">
+        <h2 id="study-which-heading">Which mode should I pick?</h2>
+        <ul className="study-why-list">
+          <li>
+            <strong>Learn</strong> — use it when a passage is new. All aids are available, nothing is timed, and
+            feedback is immediate.
+          </li>
+          <li>
+            <strong>Review</strong> — use it when passages come due. It shows only what needs review and explains
+            why it returned.
+          </li>
+          <li>
+            <strong>Rehearse</strong> — use it when you want competition conditions. Memory removes the aids; PBE
+            runs a shortened timed round and waits until the end to show feedback.
+          </li>
+        </ul>
+        <p>Reading in the Scripture Library never starts a session and is never scored.</p>
+        <p>
+          <Link to="/help#wiki-study-and-practice">More detail in the Help Center</Link>
+        </p>
+      </section>
     </div>
   );
 }

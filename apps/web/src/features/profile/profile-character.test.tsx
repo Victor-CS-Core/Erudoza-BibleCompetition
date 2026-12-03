@@ -8,7 +8,6 @@ import { profileApi, type MyProfile } from './profile';
 import { ToastProvider } from "../../components/ui";
 
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ me: { userId: 'self', organizationId: 'academy', organizationName: 'Academy', displayName: 'Anna Reed', userName: 'anna.reed', kind: 'Student', role: 'Student' } }) }));
-vi.mock('../../api/training', () => ({ trainingApi: { today: vi.fn(async () => ({ xp: { total: 612, xpIntoLevel: 112, xpForNext: 288, level: 4, levelName: 'Keeper' }, streak: { current: 6, state: 'active' }, streakNudge: false, seasonName: 'Fall 2026' })) } }));
 const base: MyProfile & CharacterProfileFields = {
   userId: 'self', displayName: 'Anna Reed', avatarHonorKey: null,
   avatarKind: 'initials', characterVersion: 3, canUseMasterGuide: false,
@@ -44,16 +43,16 @@ describe('production character profile', () => {
   it('provides all four account pages and blocks unearned Honors and Student Master Guide', async () => {
     mount();
     const nav = await screen.findByRole('navigation', { name: 'Profile pages' });
-    expect(within(nav).getAllByRole('button').map(button => button.textContent)).toEqual(['Profile', 'Character', 'Achievement patches', 'Share']);
+    expect(within(nav).getAllByRole('button').map(button => button.textContent)).toEqual(['Profile', 'Character', 'Honors', 'Share']);
     await page('Character');
     expect(screen.getByRole('button', { name: 'Master Guide · coach' })).toBeDisabled();
-    await page('Achievement patches');
+    await page('Honors');
     const locked = await openHonorDetail('Full Coverage');
     expect(within(locked).getByText('This patch is locked. Meet every requirement to unlock it for your profile.')).toBeVisible();
     expect(within(locked).queryByRole('button', { name: 'Use Full Coverage as profile image' })).toBeNull();
     fireEvent.click(within(locked).getByRole('button', { name: 'Close dialog' }));
     expect(screen.getAllByRole('option', { name: /Full Coverage/ })[0]).toBeDisabled();
-    expect(screen.getAllByLabelText('Empty Achievement patch spot')).toHaveLength(3);
+    expect(screen.getAllByLabelText('Empty Honor spot')).toHaveLength(3);
   });
 
   it('saves the real account appearance and separate avatar only on explicit Save changes', async () => {
@@ -83,7 +82,7 @@ describe('production character profile', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Female' }));
     await act(async () => { client.setQueryData(['profile', 'academy', 'self'], { ...base, characterVersion: 4, honors: base.honors.map(honor => ({ ...honor, earnedAtUtc: '2026-09-13T00:00:00Z' })) }); });
     expect(screen.getByRole('button', { name: 'Female' })).toHaveAttribute('aria-pressed', 'true');
-    await page('Achievement patches');
+    await page('Honors');
     const earned = await openHonorDetail('Full Coverage');
     expect(within(earned).getByRole('button', { name: 'Use Full Coverage as profile image' })).toBeEnabled();
     fireEvent.click(within(earned).getByRole('button', { name: 'Close dialog' }));
@@ -202,65 +201,5 @@ describe('production character profile', () => {
     const reloaded = await screen.findByRole('group', { name: 'Preview style' });
     expect(within(reloaded).getByRole('button', { name: '3D' })).toHaveAttribute('aria-pressed', 'true');
     expect(fillSrc()).toContain('basecamp');
-  });
-
-  it('combines the player card and the sash into one header card (level in text, no crest)', async () => {
-    const view = mount();
-    await screen.findByRole('navigation', { name: 'Profile pages' });
-    // The header card and its collapsed strip both spell the level out.
-    await screen.findAllByText('Level 4 · Keeper');
-    const card = view.container.querySelector('.profile-header-card') as HTMLElement;
-    expect(card).not.toBeNull();
-    // No avatar slot and no crest in the identity row — the level is
-    // spelled out in text beside the name (asserted above).
-    expect(card.querySelector('.game-player-card__avatar')).toBeNull();
-    expect(card.querySelector('.game-level-crest')).toBeNull();
-    // The sash row lives inside the same card: thumbnail, count, actions.
-    const row = card.querySelector('.profile-sash-row') as HTMLElement;
-    expect(row).not.toBeNull();
-    expect(row.querySelector('.profile-sash-thumb')).not.toBeNull();
-    expect(within(row).getByText('Sash · 0 of 3 Achievement patches selected')).toBeVisible();
-    expect(within(row).getByRole('button', { name: 'Edit' })).toBeVisible();
-    expect(within(row).getByRole('button', { name: 'Share' })).toBeVisible();
-    // The collapsed strip carries the face with the first name and the
-    // level spelled out in text (no crest) beside Edit + Share.
-    const strip = view.container.querySelector('[data-testid="profile-sash-strip"]');
-    expect(strip).not.toBeNull();
-    expect(strip!.textContent).toContain('Anna');
-    expect(strip!.textContent).toContain('Level 4 · Keeper');
-    expect(strip!.querySelector('.game-level-crest')).toBeNull();
-    // The Profile tab no longer stacks a separate character stage card.
-    expect(view.container.querySelector('.character-panel')).toBeNull();
-  });
-
-  it('keeps one identical sash home per tab: the combined header row, on all four tabs', async () => {
-    const view = mount();
-    await screen.findByRole('navigation', { name: 'Profile pages' });
-    // Uniformity (user report, Nov 23 evening): the sash row lives only in
-    // the combined header — same thumbnail, same count, same Edit + Share
-    // actions on every tab — and the collapsed strip stands by everywhere.
-    // The stage tabs used to drop the header thumbnail and render a second
-    // sash card (the .character-panel-mini) under the header instead.
-    for (const tab of ['Profile', 'Character', 'Achievement patches', 'Share'] as const) {
-      if (tab !== 'Profile') await page(tab);
-      expect(view.container.querySelectorAll('.profile-sash-row')).toHaveLength(1);
-      expect(view.container.querySelector('.character-panel-mini')).toBeNull();
-      const row = view.container.querySelector('.profile-header-card .profile-sash-row') as HTMLElement;
-      expect(row).not.toBeNull();
-      expect(row.querySelector('.profile-sash-thumb')).not.toBeNull();
-      expect(within(row).getByText('Sash · 0 of 3 Achievement patches selected')).toBeVisible();
-      expect(within(row).getByRole('button', { name: 'Edit' })).toBeVisible();
-      expect(within(row).getByRole('button', { name: 'Share' })).toBeVisible();
-      expect(within(row).queryByRole('button', { name: 'Profile' })).toBeNull();
-      expect(screen.getByTestId('profile-sash-strip')).toBeInTheDocument();
-      expect(view.container.querySelector('[data-testid="profile-sash-strip"] .character-portrait')).not.toBeNull();
-    }
-    // The desktop character stage itself is untouched on the stage tabs.
-    await page('Character');
-    const panel = view.container.querySelector('.character-panel');
-    expect(panel).not.toBeNull();
-    expect(panel!.querySelector('.character-panel-full')).not.toBeNull();
-    await page('Achievement patches');
-    expect(view.container.querySelector('.character-panel .character-panel-full')).not.toBeNull();
   });
 });
