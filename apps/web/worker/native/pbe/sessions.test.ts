@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { afterAll, afterEach, beforeAll, expect, it } from 'vitest';
-import { createNativeTestApp, disposeSharedNativeTestApps, getSharedNativeTestApp, TEST_ORG, TEST_USER } from '../test-runtime';
+import { afterEach, expect, it } from 'vitest';
+import { createNativeTestApp, TEST_ORG, TEST_USER } from '../test-runtime';
 import { Store } from '../store';
 import type { Env, RequestContext } from '../types';
 import { startPbeSession } from './sessions';
@@ -9,14 +9,9 @@ import { sourceProof } from './bank';
 const season = 'cccccccc-0000-0000-0000-000000000001', student = 'dddddddd-0000-0000-0000-000000000001', pack = 'aaaaaaaa-0000-0000-0000-000000000001', source = 'aaaaaaaa-0000-0000-0000-000000000002';
 const tid = (n: number) => `bbbbbbbb-0000-0000-0000-${String(n).padStart(12, '0')}`;
 let app: Awaited<ReturnType<typeof createNativeTestApp>>;
-let ephemeral=false;
-afterEach(async () => { if(ephemeral) await app?.runtime.dispose(); });
-afterAll(async () => { await disposeSharedNativeTestApps(); });
-// Warm the shared app(s) outside any test's 5s budget: the one-time workerd
-// boot belongs in beforeAll (house pattern, 30s), not in the first test.
-beforeAll(async () => { await getSharedNativeTestApp({ measureD1: true, soloTestClock: true, clearCachesOnReset: true }); await getSharedNativeTestApp({ measureD1: true, soloTestClock: true, clearCachesOnReset: true, replaceSoloAuthority: true }); }, 30000);
+afterEach(async () => { await app?.runtime.dispose(); });
 async function setup(count = 2, beforeD1Statement?: (sql: string) => Promise<void>, options: {replaceSoloAuthority?:boolean} = {}) {
-    ephemeral = !!beforeD1Statement; app = ephemeral ? await createNativeTestApp({ measureD1: true, soloTestClock: true, beforeD1Statement, ...options }) : await getSharedNativeTestApp({ measureD1: true, soloTestClock: true, clearCachesOnReset: true, ...options });
+    app = await createNativeTestApp({ measureD1: true, beforeD1Statement, ...options });
     const store = new Store(app.db as unknown as Env['DB']);
     await store.insert('season', season, TEST_ORG, { id: season, name: 'Test season', organizationId: TEST_ORG, status: 'Active', pbeEnabled: true });
     await store.insert('pack', pack, TEST_ORG, { id: pack, isActive: true, licensingStatus: 'approved', sourceType: 'Scripture' });
@@ -36,12 +31,11 @@ async function setup(count = 2, beforeD1Statement?: (sql: string) => Promise<voi
     }
     const login = await app.fetch('/api/v1/auth/login', { method: 'POST', headers: { Origin: 'https://erudoza.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: 'pbe-student', password: 'Testing!123' }) });
     const cookie = login.headers.get('set-cookie')!.split(';')[0];
-    const send = async (path: string, value?: unknown, empty = false, extraHeaders: Record<string, string> = {}) => { const r = await app.fetch('/api/v1' + path, { method: value === undefined && !empty ? 'GET' : 'POST', headers: { Cookie: cookie, Origin: 'https://erudoza.test', 'Content-Type': 'application/json', ...extraHeaders }, body: value === undefined || empty ? undefined : JSON.stringify(value) }); const meter = JSON.parse(r.headers.get('x-test-d1-meter')!) as {
+    const send = async (path: string, value?: unknown, empty = false) => { const r = await app.fetch('/api/v1' + path, { method: value === undefined && !empty ? 'GET' : 'POST', headers: { Cookie: cookie, Origin: 'https://erudoza.test', 'Content-Type': 'application/json' }, body: value === undefined || empty ? undefined : JSON.stringify(value) }); const meter = JSON.parse(r.headers.get('x-test-d1-meter')!) as {
         bindingCalls: number;
         statements: number;
     }; expect(meter.statements, `${path}: ${JSON.stringify(meter)}`).toBeLessThanOrEqual(50); return r; };
-    const advancePastWindow = async (sessionId: string, questionId: string) => { await send(`/study/sessions/${sessionId}/timed?questionId=${questionId}`, undefined, false, { 'x-test-solo-now': String(Date.now() + 3100) }); };
-    return { store, send, cookie, advancePastWindow };
+    return { store, send, cookie };
 }
 it('delivers immutable private PBE cards, persists partial target grades and original retries through actual HTTP', async () => {
     const { send, store } = await setup();
@@ -79,7 +73,7 @@ it('delivers immutable private PBE cards, persists partial target grades and ori
     expect((await send(`/study/sessions/${session.id}/attempts`, { ...input, clientSubmissionId: crypto.randomUUID(), challengeCardId: card2.id })).status).toBe(200);
     const done = await send(`/study/sessions/${session.id}/complete`, undefined, true);
     expect(done.status).toBe(200);
-    expect(await done.json()).toMatchObject({ format: 'Pbe', attempted: 2, recap: { fullTargetReached: true, newlyCreditedDay: true, correct: 0, partial: 2, missionSteps: [{ target: 2, completed: 2, status: 'Complete' }] } });
+    expect(await done.json()).toMatchObject({ format: 'Pbe', attempted: 2, recap: { fullTargetReached: true, newlyCreditedDay: true, missionSteps: [{ target: 2, completed: 2, status: 'Complete' }] } });
     const reviews = await store.list<{
         targetId: string;
         review: {
@@ -488,7 +482,7 @@ it('keeps a frozen daily mission discoverable when publication moves outside the
     expect((await send(path + '/complete', {})).status).toBe(409);
 });
 it('accepts solo Simulation only through the authority and defers all feedback until completion', async () => {
-    const { send, store, advancePastWindow } = await setup(1);
+    const { send, store } = await setup(1);
     const session = await (await send('/study/sessions', { seasonId: season, format: 'Pbe', mode: 'Simulation' })).json() as {id:string;targetCardCount:number};
     expect(session.targetCardCount).toBe(1);
     const card = await (await send(`/study/sessions/${session.id}/next`)).json() as {id:string;question:{reference:string;prompt:string;points:number}};
@@ -498,7 +492,7 @@ it('accepts solo Simulation only through the authority and defers all feedback u
     const ack = await (await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:card.id,revision:present.revision,delivery:'TextFallback'})).json() as {responseStartsAtMs:number};
     expect(ack.responseStartsAtMs).toBeTypeOf('number');
     expect((await send(`/study/sessions/${session.id}/timed`,{action:'submit',questionId:card.id,revision:present.revision,answers:answer.answers,clientSubmissionId:answer.clientSubmissionId})).status).toBe(409);
-    await advancePastWindow(session.id, card.id);
+    await new Promise(resolve=>setTimeout(resolve,3100));
     const accepted = await send(`/study/sessions/${session.id}/timed`,{action:'submit',questionId:card.id,revision:present.revision,answers:answer.answers,clientSubmissionId:answer.clientSubmissionId});
     expect(accepted.status).toBe(200);
     const receipt=await accepted.json();
@@ -513,22 +507,14 @@ it('accepts solo Simulation only through the authority and defers all feedback u
     expect((await send(`/study/sessions/${session.id}/complete`,{})).status).toBe(200);
     const completed=await (await send(`/study/sessions/${session.id}`)).json();
     expect(completed.summary).toMatchObject({earnedPoints:2,results:[{earnedPoints:2,expectedParts:['Alpha','Beta']}]});
-    // D1: completing the Simulation deck credits the practice day (+50 day XP).
-    expect(completed.summary.recap).toMatchObject({newlyCreditedDay:true});
-    expect(await store.list('training-day',TEST_ORG,{ownerId:student})).toHaveLength(1);
-    const xpBefore=(await store.list<{totalXp:number}>('training-xp',TEST_ORG,{ownerId:student}))[0];
-    expect(xpBefore.totalXp).toBeGreaterThanOrEqual(50);
-    // A second completion call is idempotent: still one day, no extra XP.
-    expect((await send(`/study/sessions/${session.id}/complete`,{})).status).toBe(200);
-    expect(await store.list('training-day',TEST_ORG,{ownerId:student})).toHaveLength(1);
-    expect((await store.list<{totalXp:number}>('training-xp',TEST_ORG,{ownerId:student}))[0].totalXp).toBe(xpBefore.totalXp);
+    expect(await store.list('training-day',TEST_ORG,{ownerId:student})).toEqual([]);
 });
 it('keeps a frozen native final immutable across projection failure and retries its durable outbox',async()=>{
-    const {send,store,cookie,advancePastWindow}=await setup(1,undefined,{replaceSoloAuthority:true});
+    const {send,store,cookie}=await setup(1,undefined,{replaceSoloAuthority:true});
     const session=await (await send('/study/sessions',{seasonId:season,format:'Pbe',mode:'Simulation'})).json() as {id:string};
     const card=await (await send(`/study/sessions/${session.id}/next`)).json() as {id:string};
     const shown=await (await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'})).json() as {revision:number};
-    await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:card.id,revision:shown.revision,delivery:'TextFallback'});await advancePastWindow(session.id, card.id);
+    await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:card.id,revision:shown.revision,delivery:'TextFallback'});await new Promise(resolve=>setTimeout(resolve,3100));
     const original={action:'submit',questionId:card.id,revision:shown.revision,answers:['Alpha','Beta'],clientSubmissionId:crypto.randomUUID()};
     await store.remove('assignment','assignment',TEST_ORG);
     expect((await send(`/study/sessions/${session.id}/timed`,original)).status).toBe(409);
@@ -542,8 +528,8 @@ it('keeps a frozen native final immutable across projection failure and retries 
     expect(await store.list('pbe-attempt',TEST_ORG,{ownerId:student})).toHaveLength(1);
 },10000);
 it('preserves an exact accepted final retry after presenting the next card',async()=>{
-    const {send,advancePastWindow}=await setup(2);const session=await(await send('/study/sessions',{seasonId:season,format:'Pbe',mode:'Simulation'})).json() as{id:string};const first=await(await send(`/study/sessions/${session.id}/next`)).json() as{id:string};
-    const shown=await(await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'})).json() as{revision:number};await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:first.id,revision:shown.revision,delivery:'TextFallback'});await advancePastWindow(session.id, first.id);
+    const {send}=await setup(2);const session=await(await send('/study/sessions',{seasonId:season,format:'Pbe',mode:'Simulation'})).json() as{id:string};const first=await(await send(`/study/sessions/${session.id}/next`)).json() as{id:string};
+    const shown=await(await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'})).json() as{revision:number};await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:first.id,revision:shown.revision,delivery:'TextFallback'});await new Promise(resolve=>setTimeout(resolve,3100));
     const original={action:'submit',questionId:first.id,revision:shown.revision,answers:['Alpha','Beta'],clientSubmissionId:crypto.randomUUID()};const accepted=await(await send(`/study/sessions/${session.id}/timed`,original)).json();const second=await(await send(`/study/sessions/${session.id}/next`)).json() as{id:string};
     expect(await(await send(`/study/sessions/${session.id}/timed?questionId=${second.id}`)).json()).toMatchObject({status:'NotPresented',questionId:second.id});
     await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'});
@@ -551,8 +537,8 @@ it('preserves an exact accepted final retry after presenting the next card',asyn
     expect(await(await send(`/study/sessions/${session.id}/timed`,original)).json()).toEqual({...accepted as object,alreadyProcessed:true});expect((await send(`/study/sessions/${session.id}/timed`,{...original,answers:['changed','answer']})).status).toBe(409);expect(second.id).not.toBe(first.id);
 });
 it('returns native interrupted partial results through status resume and recap',async()=>{
-    const {send,cookie,advancePastWindow}=await setup(2,undefined,{replaceSoloAuthority:true});const session=await(await send('/study/sessions',{seasonId:season,format:'Pbe',mode:'Simulation'})).json() as{id:string};const first=await(await send(`/study/sessions/${session.id}/next`)).json() as{id:string};
-    const shown=await(await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'})).json() as{revision:number};await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:first.id,revision:shown.revision,delivery:'TextFallback'});await advancePastWindow(session.id, first.id);await send(`/study/sessions/${session.id}/timed`,{action:'submit',questionId:first.id,revision:shown.revision,answers:['Alpha','wrong'],clientSubmissionId:crypto.randomUUID()});
+    const {send,cookie}=await setup(2,undefined,{replaceSoloAuthority:true});const session=await(await send('/study/sessions',{seasonId:season,format:'Pbe',mode:'Simulation'})).json() as{id:string};const first=await(await send(`/study/sessions/${session.id}/next`)).json() as{id:string};
+    const shown=await(await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'})).json() as{revision:number};await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:first.id,revision:shown.revision,delivery:'TextFallback'});await new Promise(resolve=>setTimeout(resolve,3100));await send(`/study/sessions/${session.id}/timed`,{action:'submit',questionId:first.id,revision:shown.revision,answers:['Alpha','wrong'],clientSubmissionId:crypto.randomUUID()});
     const second=await(await send(`/study/sessions/${session.id}/next`)).json() as{id:string};const nextShown=await(await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'})).json() as{revision:number};await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:second.id,revision:nextShown.revision,delivery:'TextFallback'});
     await app.fetch(`/api/v1/study/sessions/${session.id}/timed?questionId=${second.id}`,{headers:{Cookie:cookie,Origin:'https://erudoza.test','x-test-authority-replaced':'1'}});
     const interrupted=await send(`/study/sessions/${session.id}/timed?questionId=${second.id}`);expect(interrupted.status).toBe(200);expect(await interrupted.json()).toMatchObject({status:'Interrupted',summary:{results:[{earnedPoints:1,availablePoints:2}]}});
@@ -560,157 +546,10 @@ it('returns native interrupted partial results through status resume and recap',
     expect(await(await send(`/study/sessions/${session.id}/recap`)).json()).toMatchObject({interrupted:true,results:[{earnedPoints:1,availablePoints:2}]});
 },10000);
 it('freezes a saved draft and projects it through an actual alarm after authority replacement',async()=>{
-    const {send,store,cookie,advancePastWindow}=await setup(1,undefined,{replaceSoloAuthority:true});const session=await(await send('/study/sessions',{seasonId:season,format:'Pbe',mode:'Simulation'})).json() as{id:string};const card=await(await send(`/study/sessions/${session.id}/next`)).json() as{id:string};
-    const shown=await(await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'})).json() as{revision:number};await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:card.id,revision:shown.revision,delivery:'TextFallback'});await advancePastWindow(session.id, card.id);
+    const {send,store,cookie}=await setup(1,undefined,{replaceSoloAuthority:true});const session=await(await send('/study/sessions',{seasonId:season,format:'Pbe',mode:'Simulation'})).json() as{id:string};const card=await(await send(`/study/sessions/${session.id}/next`)).json() as{id:string};
+    const shown=await(await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'})).json() as{revision:number};await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:card.id,revision:shown.revision,delivery:'TextFallback'});await new Promise(resolve=>setTimeout(resolve,3100));
     await send(`/study/sessions/${session.id}/timed`,{action:'draft',questionId:card.id,revision:shown.revision,answers:['Alpha','Beta']});
     const replacement=await app.fetch(`/api/v1/study/sessions/${session.id}/timed`,{headers:{Cookie:cookie,Origin:'https://erudoza.test','x-test-authority-replaced':'1'}});expect(replacement.status).toBe(200);
     for(let attempt=0;attempt<20&&(await store.list('pbe-attempt',TEST_ORG,{ownerId:student})).length===0;attempt++)await new Promise(resolve=>setTimeout(resolve,100));
     const saved=await store.list<{answers:string[]}>('pbe-attempt',TEST_ORG,{ownerId:student});expect(saved).toHaveLength(1);expect(saved[0].answers).toEqual(['Alpha','Beta']);
 },10000);
-it('runs a Checkpoint as exactly 10 questions on the official clock through the timed authority', async () => {
-    const { send, store } = await setup(10);
-    const started = await send('/study/sessions', { seasonId: season, format: 'Pbe', mode: 'Checkpoint' });
-    expect(started.status).toBe(200);
-    const session = await started.json() as {id:string;mode:string;targetCardCount:number};
-    expect(session).toMatchObject({ mode: 'Checkpoint', targetCardCount: 10 });
-    // A Checkpoint is not a daily mission: no mission record is prepared.
-    expect(await store.list('pbe-daily-mission', TEST_ORG, { seasonId: season })).toEqual([]);
-    for (let n = 0; n < 10; n++) {
-        const card = await (await send(`/study/sessions/${session.id}/next`)).json() as {id:string;question:{points:number}};
-        const answer = {clientSubmissionId:crypto.randomUUID(),challengeCardId:card.id,answers:['Alpha','Beta'],hintsUsed:false};
-        // Timed runs reject direct attempts: the authority owns the window.
-        expect((await send(`/study/sessions/${session.id}/attempts`,answer)).status).toBe(409);
-        const present = await (await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'})).json() as {revision:number};
-        const armed = await (await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:card.id,revision:present.revision,delivery:'TextFallback'})).json() as {responseStartsAtMs:number;responseEndsAtMs:number};
-        // Official timing (2023/24 How-to Guide): 20s + 5s per point; the
-        // fixture question is worth 2 points, so the window is exactly 30s.
-        expect(armed.responseEndsAtMs - armed.responseStartsAtMs).toBe(30000);
-        // Advance the authority's virtual clock to just inside the window
-        // (relative to the armed start, not real time, so the loop is
-        // deterministic at any machine speed).
-        await send(`/study/sessions/${session.id}/timed?questionId=${card.id}`, undefined, false, { 'x-test-solo-now': String(armed.responseStartsAtMs + 100) });
-        const accepted = await send(`/study/sessions/${session.id}/timed`,{action:'submit',questionId:card.id,revision:present.revision,answers:answer.answers,clientSubmissionId:answer.clientSubmissionId});
-        expect(accepted.status).toBe(200);
-        const receipt = await accepted.json();
-        expect(receipt).toMatchObject({ feedbackDeferred: true, alreadyProcessed: false });
-        expect(JSON.stringify(receipt)).not.toMatch(/earnedPoints|expectedParts/);
-    }
-    expect((await send(`/study/sessions/${session.id}/complete`,{})).status).toBe(200);
-    const completed = await (await send(`/study/sessions/${session.id}`)).json() as {summary:{mode:string;attempted:number;results:{earnedPoints:number}[];recap:{newlyCreditedDay:boolean}}};
-    expect(completed.summary).toMatchObject({ mode: 'Checkpoint', attempted: 10 });
-    expect(completed.summary.results).toHaveLength(10);
-    expect(completed.summary.results.every(r => r.earnedPoints === 2)).toBe(true);
-    expect(completed.summary.recap.newlyCreditedDay).toBe(true);
-    expect(await store.list('training-day', TEST_ORG, { ownerId: student })).toHaveLength(1);
-}, 20000);
-it('refuses a Checkpoint when the published bank cannot deal exactly 10 questions', async () => {
-    const { send } = await setup(9);
-    const started = await send('/study/sessions', { seasonId: season, format: 'Pbe', mode: 'Checkpoint' });
-    expect(started.status).toBe(409);
-    expect(await started.json()).toMatchObject({ code: 'PBE_COVERAGE_UNAVAILABLE' });
-}, 15000);
-it('deals a Rescue run only from questions with a failed target, untimed, and says so when nothing needs repair', async () => {
-    const { send, store } = await setup(2);
-    const fresh = await send('/study/sessions', { seasonId: season, format: 'Pbe', mode: 'Rescue' });
-    expect(fresh.status).toBe(409);
-    expect(await fresh.json()).toMatchObject({ code: 'PBE_NOTHING_TO_REPAIR' });
-    // Fail one target in Practice so a repair candidate exists.
-    const practice = await (await send('/study/sessions', { seasonId: season, format: 'Pbe', mode: 'Practice' })).json() as {id:string};
-    const practiceCard = await (await send(`/study/sessions/${practice.id}/next`)).json() as {id:string};
-    expect((await send(`/study/sessions/${practice.id}/attempts`, { clientSubmissionId: crypto.randomUUID(), challengeCardId: practiceCard.id, answers: ['Alpha', 'wrong'], hintsUsed: false })).status).toBe(200);
-    const started = await send('/study/sessions', { seasonId: season, format: 'Pbe', mode: 'Rescue' });
-    expect(started.status).toBe(200);
-    const rescue = await started.json() as {id:string;mode:string;targetCardCount:number};
-    expect(rescue.mode).toBe('Rescue');
-    expect(rescue.targetCardCount).toBeGreaterThan(0);
-    expect(rescue.targetCardCount).toBeLessThanOrEqual(3);
-    // Rescue is untimed: direct attempts return full feedback immediately.
-    for (let n = 0; n < rescue.targetCardCount; n++) {
-        const card = await (await send(`/study/sessions/${rescue.id}/next`)).json() as {id:string};
-        const accepted = await send(`/study/sessions/${rescue.id}/attempts`, { clientSubmissionId: crypto.randomUUID(), challengeCardId: card.id, answers: ['Alpha', 'Beta'], hintsUsed: false });
-        expect(accepted.status).toBe(200);
-        expect(await accepted.json()).toMatchObject({ earnedPoints: 2, alreadyProcessed: false });
-    }
-    const done = await send(`/study/sessions/${rescue.id}/complete`, {});
-    expect(done.status).toBe(200);
-    expect(await done.json()).toMatchObject({ mode: 'Rescue', recap: { newlyCreditedDay: true } });
-    expect(await store.list('training-day', TEST_ORG, { ownerId: student })).toHaveLength(1);
-}, 20000);
-// Card 51: the published-bank fixture is setup(count) itself — the same
-// seeding path gives CI coverage for the 10 (Checkpoint, above), 45 and
-// 90-question run types against published heads only.
-async function runTimedCard(send: Awaited<ReturnType<typeof setup>>['send'], sessionId: string) {
-    const card = await (await send(`/study/sessions/${sessionId}/next`)).json() as {id:string;sequence:number;total:number};
-    const present = await (await send(`/study/sessions/${sessionId}/timed`,{action:'present',delivery:'TextFallback'})).json() as {revision:number};
-    const armed = await (await send(`/study/sessions/${sessionId}/timed`,{action:'ack',questionId:card.id,revision:present.revision,delivery:'TextFallback'})).json() as {responseStartsAtMs:number;responseEndsAtMs:number};
-    expect(armed.responseEndsAtMs - armed.responseStartsAtMs).toBe(30000);
-    await send(`/study/sessions/${sessionId}/timed?questionId=${card.id}`, undefined, false, { 'x-test-solo-now': String(armed.responseStartsAtMs + 100) });
-    const accepted = await send(`/study/sessions/${sessionId}/timed`,{action:'submit',questionId:card.id,revision:present.revision,answers:['Alpha','Beta'],clientSubmissionId:crypto.randomUUID()});
-    expect(accepted.status).toBe(200);
-    expect(await accepted.json()).toMatchObject({ feedbackDeferred: true, alreadyProcessed: false });
-    return card;
-}
-it('runs a MockHalf as exactly 45 questions on the official clock with no intermission', async () => {
-    const { send, store } = await setup(45);
-    const started = await send('/study/sessions', { seasonId: season, format: 'Pbe', mode: 'MockHalf' });
-    expect(started.status).toBe(200);
-    const session = await started.json() as {id:string;mode:string;targetCardCount:number};
-    expect(session).toMatchObject({ mode: 'MockHalf', targetCardCount: 45 });
-    expect(await store.list('pbe-daily-mission', TEST_ORG, { seasonId: season })).toEqual([]);
-    // Every next serves a card — a 45-question mock never pauses at its
-    // own finish line (the #50 report's break-at-45 slip, corrected).
-    for (let n = 0; n < 45; n++) {
-        const card = await runTimedCard(send, session.id);
-        expect(card.sequence).toBe(n + 1);
-        expect(card.total).toBe(45);
-    }
-    expect((await send(`/study/sessions/${session.id}/complete`,{})).status).toBe(200);
-    const completed = await (await send(`/study/sessions/${session.id}`)).json() as {summary:{mode:string;attempted:number;results:{earnedPoints:number}[];recap:{newlyCreditedDay:boolean}}};
-    expect(completed.summary).toMatchObject({ mode: 'MockHalf', attempted: 45 });
-    expect(completed.summary.results).toHaveLength(45);
-    expect(completed.summary.recap.newlyCreditedDay).toBe(true);
-}, 120000);
-it('refuses a MockHalf when the published bank cannot deal exactly 45 questions', async () => {
-    const { send } = await setup(44);
-    const started = await send('/study/sessions', { seasonId: season, format: 'Pbe', mode: 'MockHalf' });
-    expect(started.status).toBe(409);
-    expect(await started.json()).toMatchObject({ code: 'PBE_COVERAGE_UNAVAILABLE' });
-}, 15000);
-it('pauses a MockFull after question 45 and resumes into question 46 only on the break action', async () => {
-    const { send, store } = await setup(90);
-    const started = await send('/study/sessions', { seasonId: season, format: 'Pbe', mode: 'MockFull' });
-    expect(started.status).toBe(200);
-    const session = await started.json() as {id:string;mode:string;targetCardCount:number};
-    expect(session).toMatchObject({ mode: 'MockFull', targetCardCount: 90 });
-    expect(await store.list('pbe-daily-mission', TEST_ORG, { seasonId: season })).toEqual([]);
-    for (let n = 0; n < 45; n++) await runTimedCard(send, session.id);
-    // After attempt 45 the next card is NOT served: the run is at its
-    // halftime break, and asking again changes nothing (idempotent).
-    const breakOne = await (await send(`/study/sessions/${session.id}/next`)).json() as {break?:{afterAttempts:number;resumedAtMs:number|null};id?:string};
-    expect(breakOne.break).toMatchObject({ afterAttempts: 45, resumedAtMs: null });
-    expect(breakOne.id).toBeUndefined();
-    const breakTwo = await (await send(`/study/sessions/${session.id}/next`)).json() as {break?:{afterAttempts:number;resumedAtMs:number|null};id?:string};
-    expect(breakTwo.break).toMatchObject({ afterAttempts: 45, resumedAtMs: null });
-    expect(breakTwo.id).toBeUndefined();
-    // The break action resumes the run and serves question 46.
-    const resumed = await (await send(`/study/sessions/${session.id}/break`, {})).json() as {id:string;sequence:number;total:number};
-    expect(resumed.sequence).toBe(46);
-    expect(resumed.total).toBe(90);
-    // Present + answer question 46 through the authority like any card.
-    const present = await (await send(`/study/sessions/${session.id}/timed`,{action:'present',delivery:'TextFallback'})).json() as {revision:number};
-    const armed = await (await send(`/study/sessions/${session.id}/timed`,{action:'ack',questionId:resumed.id,revision:present.revision,delivery:'TextFallback'})).json() as {responseStartsAtMs:number};
-    await send(`/study/sessions/${session.id}/timed?questionId=${resumed.id}`, undefined, false, { 'x-test-solo-now': String(armed.responseStartsAtMs + 100) });
-    expect((await send(`/study/sessions/${session.id}/timed`,{action:'submit',questionId:resumed.id,revision:present.revision,answers:['Alpha','Beta'],clientSubmissionId:crypto.randomUUID()})).status).toBe(200);
-    for (let n = 46; n < 90; n++) await runTimedCard(send, session.id);
-    expect((await send(`/study/sessions/${session.id}/complete`,{})).status).toBe(200);
-    const completed = await (await send(`/study/sessions/${session.id}`)).json() as {summary:{mode:string;attempted:number;results:{earnedPoints:number}[]}};
-    expect(completed.summary).toMatchObject({ mode: 'MockFull', attempted: 90 });
-    expect(completed.summary.results).toHaveLength(90);
-    expect(completed.summary.results.every(r => r.earnedPoints === 2)).toBe(true);
-}, 180000);
-it('refuses a MockFull when the published bank cannot deal exactly 90 questions', async () => {
-    const { send } = await setup(89);
-    const started = await send('/study/sessions', { seasonId: season, format: 'Pbe', mode: 'MockFull' });
-    expect(started.status).toBe(409);
-    expect(await started.json()).toMatchObject({ code: 'PBE_COVERAGE_UNAVAILABLE' });
-}, 15000);

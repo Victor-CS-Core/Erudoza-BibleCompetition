@@ -51,3 +51,44 @@ export async function wipeSeasonObjects(
   await wipe("reports", `${orgId}:${seasonId}`);
   return tally;
 }
+
+/**
+ * Drain season-wipe tombstones left behind by season deletions whose Durable
+ * Object wipe pass did not fully succeed. The season DELETE inserts a
+ * 'season-wipe-pending' Records row (id = seasonId) carrying
+ * { orgId, seasonId, roomIds } in the same atomic batch as the delete and
+ * clears it immediately when the wipe tally is clean; any tombstone that
+ * survives is retried here from the scheduled handler. The stored roomIds are
+ * passed explicitly — the room rows are already deleted, so the ids cannot be
+ * re-derived. A tombstone is cleared only when its wipe call returns
+ * failed === 0; anything else stays for the next scheduled run.
+ */
+export async function drainSeasonWipeTombstones(
+  env: Pick<Env, 'DB' | 'ROOMS' | 'REPORTS'>,
+): Promise<{ drained: number; remaining: number }> {
+  const rows = await env.DB.prepare(
+    "SELECT id, org_id, data FROM Records WHERE kind='season-wipe-pending'"
+  ).all<{ id: string; org_id: string; data: string }>();
+  let drained = 0, remaining = 0;
+  for (const row of rows.results ?? []) {
+    let payload: { orgId?: string; seasonId?: string; roomIds?: string[] };
+    try {
+      payload = JSON.parse(row.data) as typeof payload;
+    } catch {
+      remaining++;
+      continue;
+    }
+    const orgId = payload.orgId ?? row.org_id;
+    const seasonId = payload.seasonId ?? row.id;
+    const tally = await wipeSeasonObjects(env, orgId, seasonId, payload.roomIds ?? []);
+    if (tally.failed === 0) {
+      await env.DB.prepare(
+        "DELETE FROM Records WHERE kind='season-wipe-pending' AND id=? AND org_id=?"
+      ).bind(row.id, row.org_id).run();
+      drained++;
+    } else {
+      remaining++;
+    }
+  }
+  return { drained, remaining };
+}

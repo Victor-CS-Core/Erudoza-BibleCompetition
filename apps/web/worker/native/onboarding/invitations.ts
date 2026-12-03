@@ -65,8 +65,18 @@ async function changeAdultRole(context:RequestContext,targetUserId:string):Promi
     const owners=await env.DB.prepare("SELECT COUNT(*) AS count FROM Users WHERE org_id=? AND kind='Adult' AND role='Owner' AND active=1").bind(orgId).first<{count:number}>();
     if((owners?.count??0)<=1)throw new HttpError(403,"You cannot demote the last active Owner.");
   }
+  // The count above is only a pre-check: the UPDATE itself re-evaluates the
+  // active-Owner count in its WHERE clause, so two Owners concurrently
+  // demoting each other cannot both apply — whichever statement runs second
+  // observes the count its peer left behind and matches no row.
+  const ownerGuard=target.role==="Owner"&&role!=="Owner"?` AND (SELECT COUNT(*) FROM Users WHERE org_id=? AND kind='Adult' AND role='Owner' AND active=1)>1`:"";
   // Bump the credential version so the demoted/promoted account re-authenticates with the new role.
-  await env.DB.prepare("UPDATE Users SET role=?,credential_version=? WHERE id=? AND org_id=?").bind(role,crypto.randomUUID(),targetUserId,orgId).run();
+  const result=await env.DB.prepare(`UPDATE Users SET role=?,credential_version=? WHERE id=? AND org_id=? AND active=1${ownerGuard}`).bind(role,crypto.randomUUID(),targetUserId,orgId,...(ownerGuard?[orgId]:[])).run();
+  if(result.meta.changes!==1) {
+    const now=await findAdult(env,orgId,targetUserId);
+    if(!now||!now.active)throw new HttpError(404,"Coach was not found.");
+    throw new HttpError(403,"You cannot demote the last active Owner.");
+  }
   return role as AdultRole;
 }
 /** DELETE /coaches/:userId — Owner only. Deactivates the adult account. */
@@ -80,7 +90,17 @@ async function removeAdult(context:RequestContext,targetUserId:string):Promise<v
     const owners=await env.DB.prepare("SELECT COUNT(*) AS count FROM Users WHERE org_id=? AND kind='Adult' AND role='Owner' AND active=1").bind(orgId).first<{count:number}>();
     if((owners?.count??0)<=1)throw new HttpError(403,"You cannot remove the last active Owner.");
   }
-  await env.DB.prepare("UPDATE Users SET active=0,credential_version=? WHERE id=? AND org_id=?").bind(crypto.randomUUID(),targetUserId,orgId).run();
+  // As in changeAdultRole, the guard is repeated inside the UPDATE's WHERE
+  // clause so a concurrent removal of the other Owner cannot slip past the
+  // count-then-act window: the second statement to run sees the reduced
+  // count and matches no row.
+  const ownerGuard=target.role==="Owner"?` AND (SELECT COUNT(*) FROM Users WHERE org_id=? AND kind='Adult' AND role='Owner' AND active=1)>1`:"";
+  const result=await env.DB.prepare(`UPDATE Users SET active=0,credential_version=? WHERE id=? AND org_id=? AND active=1${ownerGuard}`).bind(crypto.randomUUID(),targetUserId,orgId,...(ownerGuard?[orgId]:[])).run();
+  if(result.meta.changes!==1) {
+    const now=await findAdult(env,orgId,targetUserId);
+    if(!now||!now.active)throw new HttpError(404,"Coach was not found.");
+    throw new HttpError(403,"You cannot remove the last active Owner.");
+  }
 }
 export async function handleCoachManagement(context:RequestContext):Promise<Response|null> {
   const {path,request,env,actor,orgId}=context;

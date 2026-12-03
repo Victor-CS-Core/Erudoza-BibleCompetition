@@ -1,7 +1,7 @@
 import type { Actor, Env } from "../types";
 import { HttpError, json, requiredString } from "../types";
 import { COOKIE, authenticate, hashUserPassword, me, sha256, token } from "../auth";
-import { findInvitation, ADULT_ROLES } from "./invitations";
+import { findInvitation, liveInvitation, ADULT_ROLES } from "./invitations";
 import { input, passwordValue, randomSecret } from "./shared";
 
 /**
@@ -30,9 +30,18 @@ export async function acceptDirectInvitation(request: Request, env: Env): Promis
   const results = await env.DB.batch([
     // The conditional insert keeps a concurrent double-accept from creating a
     // second account for the same email; the row count below detects the race.
-    env.DB.prepare(`INSERT INTO Users(id,org_id,user_name,email,display_name,kind,role,password_hash,credential_version,created_at)
-      SELECT ?,?,?,?,?, 'Adult',?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM Users WHERE email=? OR user_name=?)`)
-      .bind(userId, invitation.org_id, email, email, displayName, role, hash, credentialVersion, now, email, email),
+    // Eligibility is repeated inside the claim (mirroring complete.ts): the
+    // invitation found above was checked before the password hash, so the
+    // INSERT itself re-verifies the full liveInvitation predicate with the
+    // current timestamp — still pending, delivered, unexpired, inviter still
+    // an active Adult Owner/Admin — plus the 20-adult cap, which the direct
+    // path previously never checked at all. If the gate fails, no user (and
+    // therefore no session) is inserted and the row-count check rejects.
+    env.DB.prepare(`INSERT INTO Users(id,org_id,user_name,email,display_name,kind,role,password_hash,credential_version)
+      SELECT ?,?,?,?,?, 'Adult',?,?,? WHERE NOT EXISTS(SELECT 1 FROM Users WHERE email=? OR user_name=?)
+      AND EXISTS(SELECT 1 FROM CoachInvitations i WHERE i.id=? AND ${liveInvitation}
+        AND (SELECT COUNT(*) FROM Users u WHERE u.org_id=i.org_id AND u.active=1 AND u.kind='Adult')<20)`)
+      .bind(userId, invitation.org_id, email, email, displayName, role, hash, credentialVersion, email, email, invitation.id, Date.now()),
     env.DB.prepare("INSERT INTO Sessions(token_hash,user_id,credential_version,expires_at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM Users WHERE id=?)")
       .bind(sessionHash, userId, credentialVersion, expiresAt, userId),
     env.DB.prepare("UPDATE CoachInvitations SET status='accepted',accepted_user_id=? WHERE id=? AND status='pending' AND EXISTS(SELECT 1 FROM Users WHERE id=?)").bind(userId, invitation.id, userId),
