@@ -14,8 +14,17 @@ import { pbkdf2Sync, randomBytes } from "node:crypto";
 
 let armed = false;
 let arrivals = 0;
+let gate!: Promise<void>;
 let openGate!: () => void;
-const gate = new Promise<void>((resolve) => (openGate = resolve));
+// The gate is single-use: once resolved it stays resolved, so each test must
+// install a fresh one — a shared resolved gate silently disables the barrier
+// for every later test in the file (the second case then serializes and can
+// pass even against the unfixed code).
+function resetBarrier() {
+  arrivals = 0;
+  gate = new Promise<void>((resolve) => (openGate = resolve));
+}
+resetBarrier();
 async function barrier(sql: string) {
   if (!armed || !sql.startsWith("SELECT COUNT(*)") || !sql.includes("role='Owner'")) return;
   arrivals++;
@@ -61,7 +70,7 @@ async function setup() {
 it("two Owners concurrently demoting each other leave exactly one active Owner", async () => {
   const { app, a, b, cookieA, cookieB } = await setup();
   try {
-    armed = true; arrivals = 0;
+    resetBarrier(); armed = true;
     const patch = (cookie: string, userId: string) => app.fetch(`/api/v1/organizations/${TEST_ORG}/coaches/${userId}/role`, { method: "PATCH", headers: { Origin: "https://erudoza.test", "Content-Type": "application/json", Cookie: cookie }, body: JSON.stringify({ role: "Admin" }) });
     const [resA, resB] = await Promise.all([patch(cookieA, b), patch(cookieB, a)]);
     armed = false;
@@ -73,7 +82,7 @@ it("two Owners concurrently demoting each other leave exactly one active Owner",
 it("two Owners concurrently removing each other leave exactly one active Owner", async () => {
   const { app, a, b, cookieA, cookieB } = await setup();
   try {
-    armed = true; arrivals = 0;
+    resetBarrier(); armed = true;
     const remove = (cookie: string, userId: string) => app.fetch(`/api/v1/organizations/${TEST_ORG}/coaches/${userId}`, { method: "DELETE", headers: { Origin: "https://erudoza.test", Cookie: cookie } });
     const [resA, resB] = await Promise.all([remove(cookieA, b), remove(cookieB, a)]);
     armed = false;

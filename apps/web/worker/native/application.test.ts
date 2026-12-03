@@ -56,7 +56,7 @@ it('excludes legacy mastery from current coverage without dropping review eviden
  const store=new Store(app.db as unknown as D1Database),value={studentUserId:student.userId,sourceUnitId:source.id,level:'Mastered',algorithmVersion:'v1-scaffold',reviewDueAt:'2020-01-01T00:00:00Z'};
  await store.insert('mastery','legacy-test',TEST_ORG,value,{seasonId:season.id,ownerId:student.userId});
  let coverage=await (await call(`/seasons/${season.id}/coverage`)).json() as {students:{masteredCount:number;reviewDueCount:number}[]};expect(coverage.students[0]).toMatchObject({masteredCount:0,reviewDueCount:1});
- await store.put('mastery','legacy-test',TEST_ORG,{...value,algorithmVersion:'v2-skill-evidence'},1);
+ await store.put('mastery','legacy-test',TEST_ORG,{...value,algorithmVersion:'v3-partial-credit'},1);
  coverage=await (await call(`/seasons/${season.id}/coverage`)).json() as typeof coverage;expect(coverage.students[0].masteredCount).toBe(1);
 });
 it('atomically rejects assignment writes after a student has become inactive',async()=>{

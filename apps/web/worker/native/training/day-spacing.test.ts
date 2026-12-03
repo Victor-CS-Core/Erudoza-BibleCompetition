@@ -1,9 +1,8 @@
 import { Store } from '../store';
 import type { Env, RequestContext } from '../types';
-import * as clock from './clock';
 import { creditedWithinSpacing, lastCreditedDayAtUtc } from './store';
 // @vitest-environment node
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createNativeTestApp, TEST_ORG, TEST_USER } from '../test-runtime';
 let app: Awaited<ReturnType<typeof createNativeTestApp>>, cookie: string;
 const season = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', pack = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
@@ -23,6 +22,26 @@ async function drill(id: string, tag: string) {
         expect(result.status).toBe(200);
     }
 }
+// The worker under test runs in a Miniflare isolate on real server time, so
+// the scenarios cannot be clocked from here — a spy on ./clock in the test
+// process never crosses into the isolate. Instead every date and timestamp
+// below derives from one base instant captured when the scenarios start, and
+// "elapsed" time is manufactured by ageing the credited-day records, the very
+// records the spacing guard reads. Local dates use the same Intl parts as
+// training/calendar.ts.
+let baseMs = 0;
+let creditedDate = ''; // local date credited by the first scenario's Kiritimati session
+let handledDate = ''; // local date the suppressed GMT+12 session marked handled
+const fourthWindow = { from: '', to: '' }; // bounds for the fourth session's credit instant
+const iso = (ms: number) => new Date(ms).toISOString();
+const localDate = (ms: number, timeZone: string) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms)).map(part => [part.type, part.value]));
+    return `${p.year}-${p.month}-${p.day}`;
+};
+const dayRecordId = (date: string) => `${TEST_ORG}:${TEST_USER}:${date}`;
+async function ageDayCredits(atUtc: string) {
+    await app.db.prepare("UPDATE Records SET data=json_set(data,'$.firstQualifiedAtUtc',?) WHERE kind='training-day'").bind(atUtc).run();
+}
 beforeAll(async () => {
     app = await createNativeTestApp();
     await app.db.prepare("UPDATE Users SET kind='Student',role='Student' WHERE id=?").bind(TEST_USER).run();
@@ -38,46 +57,54 @@ beforeAll(async () => {
 afterAll(async () => await app?.runtime.dispose());
 
 it('credits exactly one day when two qualifying sessions land minutes apart under opposite zones', async () => {
-    const mock = vi.spyOn(clock, 'trainingNow').mockReturnValue('2026-09-14T12:00:00.000Z');
-    try {
-        // Pacific/Kiritimati (UTC+14): local date 2026-09-15.
-        const first = await start('flip-a', 'Pacific/Kiritimati');
-        await drill(first, 'a');
-        expect(await count('training-day')).toBe(1);
-        expect((await saved(first)).training).toMatchObject({ creditedLocalDate: '2026-09-15', newlyCreditedDay: true });
-        // Ten minutes later under Etc/GMT+12 (UTC-12): local date 2026-09-14.
-        mock.mockReturnValue('2026-09-14T12:10:00.000Z');
-        const second = await start('flip-b', 'Etc/GMT+12');
-        await drill(second, 'b');
-        const secondSaved = await saved(second);
-        // The date is marked handled, but no second day is credited.
-        expect(secondSaved.training.creditedLocalDate).toBe('2026-09-14');
-        expect(secondSaved.training.newlyCreditedDay).toBe(false);
-        expect(await count('training-day')).toBe(1);
-        // Attempt evidence still counts normally for the suppressed session.
-        expect(secondSaved.attempts).toHaveLength(8);
-        const week = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='training-week'").first<{ data: string }>())!.data);
-        expect(week.creditedDates).toEqual(['2026-09-15']);
-    } finally { mock.mockRestore(); }
+    baseMs = Date.now();
+    creditedDate = localDate(baseMs, 'Pacific/Kiritimati');
+    handledDate = localDate(baseMs, 'Etc/GMT+12');
+    // Pacific/Kiritimati (UTC+14): the earliest local date on Earth.
+    const first = await start('flip-a', 'Pacific/Kiritimati');
+    await drill(first, 'a');
+    expect(await count('training-day')).toBe(1);
+    expect((await saved(first)).training).toMatchObject({ creditedLocalDate: creditedDate, newlyCreditedDay: true });
+    // Moments later under Etc/GMT+12 (UTC-12): a different, earlier local
+    // date. The zone flip presents a brand-new "today", but the last credit
+    // is only minutes old, so the date is marked handled without crediting.
+    const second = await start('flip-b', 'Etc/GMT+12');
+    await drill(second, 'b');
+    const secondSaved = await saved(second);
+    // The date is marked handled, but no second day is credited.
+    expect(secondSaved.training.creditedLocalDate).toBe(handledDate);
+    expect(secondSaved.training.newlyCreditedDay).toBe(false);
+    expect(await count('training-day')).toBe(1);
+    // Attempt evidence still counts normally for the suppressed session.
+    expect(secondSaved.attempts).toHaveLength(8);
+    const week = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='training-week'").first<{ data: string }>())!.data);
+    expect(week.creditedDates).toEqual([creditedDate]);
 }, 30000);
 
 it('credits normally once the last credited day is at least 20 hours old, and honest daily cadence is unaffected', async () => {
-    const mock = vi.spyOn(clock, 'trainingNow').mockReturnValue('2026-09-15T08:10:00.000Z');
-    try {
-        // 20h10m after the first credit (2026-09-14T12:00Z); local date under
-        // Etc/GMT+12 is 2026-09-14 — the date the suppressed session handled
-        // but never wrote a day record for.
-        const third = await start('flip-c', 'Etc/GMT+12');
-        await drill(third, 'c');
-        expect((await saved(third)).training).toMatchObject({ creditedLocalDate: '2026-09-14', newlyCreditedDay: true });
-        expect(await count('training-day')).toBe(2);
-        // Honest next-day cadence: >24h later in a fixed zone credits again.
-        mock.mockReturnValue('2026-09-16T12:00:00.000Z');
-        const fourth = await start('flip-d', 'UTC');
-        await drill(fourth, 'd');
-        expect((await saved(fourth)).training).toMatchObject({ creditedLocalDate: '2026-09-16', newlyCreditedDay: true });
-        expect(await count('training-day')).toBe(3);
-    } finally { mock.mockRestore(); }
+    // Age the first credit to 21 hours before the base instant: the spacing
+    // window has elapsed, so the date the suppressed session handled — which
+    // has no day record — can now be credited under the same zone.
+    await ageDayCredits(iso(baseMs - 21 * 3600_000));
+    const third = await start('flip-c', 'Etc/GMT+12');
+    await drill(third, 'c');
+    expect((await saved(third)).training).toMatchObject({ creditedLocalDate: handledDate, newlyCreditedDay: true });
+    expect(await count('training-day')).toBe(2);
+    // Honest cadence in a fixed zone: age every credit past the spacing
+    // window again, and replace the first day record with an equivalent
+    // Kiritimati credit from three days before the base instant, so a fresh
+    // Kiritimati session meets its (uncredited) local date with spacing
+    // satisfied and credits it.
+    await ageDayCredits(iso(baseMs - 25 * 3600_000));
+    await app.db.prepare("DELETE FROM Records WHERE kind='training-day' AND id=?").bind(dayRecordId(creditedDate)).run();
+    const priorDate = localDate(baseMs - 3 * 86400000, 'Pacific/Kiritimati');
+    await record('training-day', dayRecordId(priorDate), { id: dayRecordId(priorDate), localDate: priorDate, timeZone: 'Pacific/Kiritimati', firstQualifiedAtUtc: iso(baseMs - 3 * 86400000), sessionId: 'seeded-prior-credit', credited: true }, null, TEST_USER);
+    fourthWindow.from = iso(Date.now());
+    const fourth = await start('flip-d', 'Pacific/Kiritimati');
+    await drill(fourth, 'd');
+    fourthWindow.to = iso(Date.now());
+    expect((await saved(fourth)).training).toMatchObject({ creditedLocalDate: creditedDate, newlyCreditedDay: true });
+    expect(await count('training-day')).toBe(3);
 }, 30000);
 
 it('reads recency from training-day records directly', async () => {
@@ -86,8 +113,11 @@ it('reads recency from training-day records directly', async () => {
         actor: { userId: TEST_USER, organizationId: TEST_ORG, displayName: 'Student', userName: 'student', email: null, kind: 'Student', role: 'Student', credentialVersion: 'v1' },
         path: '', request: new Request('https://erudoza.test'),
     };
-    // Most recent credit in the scenarios above first qualified at 2026-09-16T12:00Z.
-    expect(await lastCreditedDayAtUtc(ctx)).toBe('2026-09-16T12:00:00.000Z');
-    expect(await creditedWithinSpacing(ctx, '2026-09-17T07:59:00.000Z')).toBe(true);
-    expect(await creditedWithinSpacing(ctx, '2026-09-17T08:00:00.000Z')).toBe(false);
+    // The most recent credit is the fourth scenario's, stamped while its
+    // drill ran; the aged and seeded records above are all older.
+    const last = await lastCreditedDayAtUtc(ctx);
+    expect(last).not.toBeNull();
+    expect(last! >= fourthWindow.from && last! <= fourthWindow.to).toBe(true);
+    expect(await creditedWithinSpacing(ctx, iso(Date.parse(last!) + 19 * 3600_000 + 59 * 60_000))).toBe(true);
+    expect(await creditedWithinSpacing(ctx, iso(Date.parse(last!) + 20 * 3600_000))).toBe(false);
 });

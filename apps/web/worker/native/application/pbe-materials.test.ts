@@ -505,7 +505,8 @@ it('completes a watcher draft via PUT and approves it strictly', async () => {
   const { drafted } = await watched.json() as { drafted: { proposalId: string; yearLabel: string }[] };
   expect(drafted).toHaveLength(1);
   const proposalId = drafted[0].proposalId;
-  // Approving an incomplete watcher draft fails validation; completing it via PUT then approves.
+  // Approving an incomplete watcher draft fails validation; completing it via
+  // PUT then lets a different Owner approve it (the editor cannot self-approve).
   expect((await call(`/pbe-materials/releases/${proposalId}/review`, { decision: 'approved' })).status).toBe(400);
   const completed = {
     yearLabel: drafted[0].yearLabel,
@@ -517,7 +518,17 @@ it('completes a watcher draft via PUT and approves it strictly', async () => {
     },
   };
   expect((await call(`/pbe-materials/releases/${proposalId}`, completed, 'PUT')).status).toBe(200);
-  expect((await call(`/pbe-materials/releases/${proposalId}/review`, { decision: 'approved', note: 'Completed' })).status).toBe(200);
+  // Four-eyes: the coach completed the draft via PUT, so the coach — its last
+  // editor — cannot review it.
+  expect((await call(`/pbe-materials/releases/${proposalId}/review`, { decision: 'approved', note: 'Completed' })).status).toBe(403);
+  // A second Owner (inserted directly, like the Admin above) reviews instead.
+  const reviewerId = crypto.randomUUID(), reviewerSalt = Buffer.alloc(16, 9);
+  const reviewerHash = `pbkdf2:${reviewerSalt.toString('base64')}:${pbkdf2Sync('Admin!123', reviewerSalt, 100000, 32, 'sha256').toString('base64')}`;
+  await app.db.prepare("INSERT INTO Users(id,org_id,user_name,display_name,kind,role,password_hash,credential_version) VALUES(?,?,?,?,?,?,?,?)")
+    .bind(reviewerId, TEST_ORG, 'pbe-owner-reviewer', 'PBE owner reviewer', 'Adult', 'Owner', reviewerHash, 'v1').run();
+  const reviewerLogin = await app.fetch('/api/v1/auth/login', { method: 'POST', headers: { Origin: 'https://erudoza.test' }, body: JSON.stringify({ identifier: 'pbe-owner-reviewer', password: 'Admin!123' }) });
+  const reviewerCookie = reviewerLogin.headers.get('set-cookie')!.split(';')[0];
+  expect((await callAs(reviewerCookie)(`/pbe-materials/releases/${proposalId}/review`, { decision: 'approved', note: 'Completed' })).status).toBe(200);
   const material = await libRow('pbe-material', `pbe-material-${drafted[0].yearLabel}`);
   expect(material).toBeTruthy();
   expect((JSON.parse(material!.data) as { commentary: { title: string } }).commentary.title).toBe('EZEKIEL');

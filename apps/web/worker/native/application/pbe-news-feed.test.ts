@@ -25,7 +25,7 @@ const ARTICLE_HTML = `<!doctype html><html><head>
 <p>Short.</p>
 </body></html>`;
 
-// Instrumentation for the extract body-cap test: an endless drip body whose
+// Instrumentation for the extract body-cap test: an oversized drip body whose
 // producer counts pulls and records cancellation, so the test can observe how
 // much of the stream the extractor actually consumed (its output alone would
 // be byte-identical between the capped reader and the old res.text() read).
@@ -40,10 +40,21 @@ const outbound = async (request: TestRequest): Promise<TestResponse> => {
   if (url === 'https://example.com/drip') {
     dripPulls = 0; dripCancelled = false;
     const head = new TextEncoder().encode(ARTICLE_HTML);
-    const filler = new Uint8Array(32 * 1024).fill(120); // 'x' * 32 KiB per chunk, forever
-    let first = true;
+    const filler = new Uint8Array(32 * 1024).fill(120); // 'x' * 32 KiB per chunk
+    // Finite but far beyond the 500 KiB extract cap: the article head followed
+    // by ~50 MiB of filler, then the stream ends. (An endless stream crashes
+    // the Miniflare harness process before the worker can cancel it; a finite
+    // oversized body exercises the same capped-reader path, and the
+    // pull/cancel assertions below still prove the reader stopped early.)
+    const fillerChunks = 1600; // 1600 * 32 KiB = ~50 MiB
+    let sent = 0;
     const stream = new ReadableStream<Uint8Array>({
-      pull(controller) { dripPulls++; controller.enqueue(first ? head : filler); first = false; },
+      pull(controller) {
+        dripPulls++;
+        if (sent > fillerChunks) { controller.close(); return; }
+        controller.enqueue(sent === 0 ? head : filler);
+        sent++;
+      },
       cancel() { dripCancelled = true; },
     });
     return new TestServiceResponse(stream, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
@@ -194,9 +205,10 @@ it('gates and fails the extract endpoint safely', async () => {
   expect(await down.text()).toContain('could not be fetched');
 });
 
-it('stops consuming an endless oversized body at the extract cap instead of buffering it whole', async () => {
-  // The drip body never ends and the old code cleared its abort timer before
-  // reading, so unfixed code hangs here; the capped reader cancels at the cap.
+it('stops consuming an oversized body at the extract cap instead of buffering it whole', async () => {
+  // The drip body is ~50 MiB and the old code cleared its abort timer before
+  // reading, so unfixed code buffers it whole (and the pull/cancel assertions
+  // below fail); the capped reader cancels at the cap.
   const res = await Promise.race([
     asContentManager('/pbe-news/extract', { url: 'https://example.com/drip' }),
     new Promise<never>((_, reject) => setTimeout(() => reject(new Error('extract did not finish: body read was not capped')), 20000)),
