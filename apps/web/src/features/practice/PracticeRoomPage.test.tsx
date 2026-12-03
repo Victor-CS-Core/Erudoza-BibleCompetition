@@ -79,32 +79,6 @@ describe("Team Practice room presentation", () => {
     client.setQueryData(["practice-room", "org", "room"], { ...snapshot, phase: "Review", phaseEndsAt: undefined, results: [result(1), result(2)] });
     await waitFor(() => expect(screen.getByRole("button", { name: "Next question" })).toBeEnabled());
   });
-  it("names the phase the same way on the scoreboard and the question stage, and marks the viewer's team", async () => {
-    mount(room({ status: "Playing", phase: "Response", phaseEndsAt: new Date(Date.now() + 30000).toISOString(), question: { id: "q", prompt: "Who answered?", reference: "Daniel 1:8", kind: "ShortAnswer", partCount: 1, points: 1, durationSeconds: 30 } }));
-    expect(await screen.findByRole("timer")).toBeInTheDocument();
-    // Scoreboard phase chip + stage phase banner share the phase language.
-    expect(screen.getAllByText("Respond")).toHaveLength(2);
-    expect(screen.getByText("Your team")).toBeInTheDocument();
-    expect(screen.getByText("1 point")).toBeInTheDocument();
-  });
-  it("makes the response timer urgent inside ten seconds and keeps the scribe console distinct", async () => {
-    mount(room({ status: "Playing", phase: "Response", phaseEndsAt: new Date(Date.now() + 8000).toISOString(), question: { id: "q", prompt: "Who answered?", reference: "Daniel 1:8", kind: "ShortAnswer", partCount: 1, points: 1, durationSeconds: 30 } }));
-    const timer = await screen.findByRole("timer");
-    expect(timer).toHaveClass("is-urgent");
-    expect(screen.getByText("Ten seconds or less remaining.")).toBeInTheDocument();
-    expect(screen.getByText("You are Team 1’s scribe.").closest("form")).toHaveClass("practice-scribe-console");
-  });
-  it("shows a teammate the team draft surface headed by the scribe, not the scribe console", async () => {
-    mount(room({ status: "Playing", phase: "Response", phaseEndsAt: new Date(Date.now() + 30000).toISOString(), members: [{ ...member("player", 1), scribe: false }, member("scribe", 1)], draft: ["Saved answer"], question: { id: "q", prompt: "Who?", reference: "Mark 1", points: 1, durationSeconds: 25, kind: "ShortAnswer", partCount: 1 } }));
-    expect(await screen.findByText("Team draft")).toBeInTheDocument();
-    expect(screen.getByText("scribe · Scribe")).toBeInTheDocument();
-    expect(screen.queryByText(/You are Team 1’s scribe/)).not.toBeInTheDocument();
-  });
-  it("labels a pending PBE dispute with the recap's Review pending language", async () => {
-    mount(room({ format: "Pbe", status: "Playing", phase: "Review", question: { id: "q", prompt: "Who answered?", reference: "Daniel 1:8", kind: "ShortAnswer", partCount: 1, points: 1, durationSeconds: 30 }, results: [{ ...result(1), dispute: { status: "Pending" } } as PracticeRoom["results"][number]] }));
-    expect(await screen.findByText("Review pending")).toBeInTheDocument();
-    expect(screen.queryByText("Provisional score")).not.toBeInTheDocument();
-  });
   it("preserves multipart final submissions with question identity and no client timing", async () => {
     mount(room({ status: "Playing", phase: "Response", phaseEndsAt: new Date(Date.now() + 30000).toISOString(), question: { id: "q", prompt: "Name both people.", reference: "Daniel 1:8", kind: "ShortAnswer", partCount: 2, points: 2, durationSeconds: 30 } }));
     fireEvent.change(await screen.findByLabelText("Answer 1"), { target: { value: "Daniel" } });
@@ -190,7 +164,7 @@ it('starts a full six-student PBE team without an opponent',async()=>{
 it('retains mixed-team interrupted evidence with earned/available points and independent restart',async()=>{
  mount(room({format:'Pbe',teamCount:2,teamSize:6,status:'Interrupted',phase:'Interrupted',results:[{...result(1),speedHundredths:0,availableHundredths:200}],scores:[{team:1,accuracyHundredths:100,speedHundredths:0,totalHundredths:100,availableHundredths:200},{team:2,accuracyHundredths:0,speedHundredths:0,totalHundredths:0,availableHundredths:0}]}));
  expect(await screen.findByRole('heading',{name:'Rehearsal interrupted'})).toBeInTheDocument();
- expect(screen.getByRole('link',{name:'Back to Team Practice'})).toHaveAttribute('href','/student/practice?seasonId=season');
+ expect(screen.getByRole('link',{name:'Start a new rehearsal'})).toHaveAttribute('href','/student/practice#create-room');
  expect(screen.getByText(/one or more teams did not have a trusted response/i)).toBeInTheDocument();
  expect(screen.queryByText(/wins on points|Speed bonus/)).not.toBeInTheDocument();
  expect(screen.getByText('Submitted:').parentElement).toHaveTextContent('Daniel');
@@ -285,27 +259,10 @@ it('reopens the prior simulation settings for another rehearsal and creates a ne
  const simulation={version:1 as const,scope:'SelectedChapters' as const,preset:'Custom' as const,bookKeys:['MRK'],chapters:[{bookKey:'MRK',chapter:2}],includeScripture:true,includeIntroductions:false,timeMultiplier:2 as const,halfTime:false,discussion:'Chat' as const,audioPresenterId:'old-presenter'};
  vi.mocked(practiceApi.simulationMaterial).mockResolvedValue({seasonId:'season',translation:'NKJV',books:[{key:'MRK',label:'Mark',chapters:[1]}],introductionsAvailable:false});
  vi.mocked(practiceApi.create).mockResolvedValue(room({id:'new-room'}));
- // Practice again is a coach flow now: students cannot create rooms.
- auth.me={...auth.me,userId:'coach',kind:'Adult'};
- mount(room({status:'Completed',format:'Pbe',teamCount:1,simulation,teamSize:3,questionCount:30,results:[result(1)]}),'/admin/practice/room');
+ mount(room({status:'Completed',format:'Pbe',teamCount:1,simulation,teamSize:3,questionCount:30,results:[result(1)]}));
  fireEvent.click(await screen.findByRole('button',{name:'Practice again'}));
  await screen.findByRole('button',{name:'Save setup'});expect(practiceApi.simulationMaterial).toHaveBeenCalledWith('org','season',undefined);expect(screen.getByLabelText('Remove unavailable MRK 2')).toBeInTheDocument();expect(screen.getByRole('button',{name:'Save setup'})).toBeDisabled();fireEvent.click(screen.getByRole('button',{name:'Remove unavailable MRK 2'}));expect(screen.getByRole('button',{name:'Save setup'})).toBeDisabled();fireEvent.click(screen.getByLabelText('Mark 1'));fireEvent.click(screen.getByRole('tab',{name:'Timers'}));
  expect(screen.getByLabelText('Preset')).toHaveValue('Custom');expect(screen.getByLabelText('Response time')).toHaveValue('2');expect(screen.getByLabelText('Number of questions')).toHaveValue('30');
  fireEvent.click(screen.getByRole('button',{name:'Save setup'}));
- await waitFor(()=>expect(practiceApi.create).toHaveBeenCalledWith('org',expect.objectContaining({teamSize:3,questionCount:30,simulation:expect.objectContaining({preset:'Custom',timeMultiplier:2,discussion:'Chat',audioPresenterId:'coach',scope:'SelectedChapters',chapters:[{bookKey:'MRK',chapter:1}]})})));
-});
-
-describe("individual review link format (link-integrity audit)", () => {
-  it("pins Memory review after an Arcade room, matching the room's own format", async () => {
-    mount(room({ status: "Completed", format: "Arcade", results: [result(1)] }));
-    const links = await screen.findAllByRole("link", { name: "Review this season individually" });
-    expect(links.length).toBeGreaterThan(0);
-    for (const link of links) expect(link).toHaveAttribute("href", "/student/study?mode=Review&format=Memory&seasonId=season");
-  });
-  it("pins PBE review after a PBE room, matching the room's own format", async () => {
-    mount(room({ status: "Completed", format: "Pbe", results: [result(1)] }));
-    const links = await screen.findAllByRole("link", { name: "Review this season individually" });
-    expect(links.length).toBeGreaterThan(0);
-    for (const link of links) expect(link).toHaveAttribute("href", "/student/study?mode=Review&format=Pbe&seasonId=season");
-  });
+ await waitFor(()=>expect(practiceApi.create).toHaveBeenCalledWith('org',expect.objectContaining({teamSize:3,questionCount:30,simulation:expect.objectContaining({preset:'Custom',timeMultiplier:2,discussion:'Chat',audioPresenterId:'player',scope:'SelectedChapters',chapters:[{bookKey:'MRK',chapter:1}]})})));
 });

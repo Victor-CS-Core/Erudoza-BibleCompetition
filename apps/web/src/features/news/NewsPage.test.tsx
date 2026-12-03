@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../api/client";
-import { NewsPage } from "./NewsPage";
+import { NewsDeepLink, NewsPage } from "./NewsPage";
 import { ArticleTypeArt } from "./articleTypeArt";
 
 vi.mock("../../api/client", () => ({ api: { pbeNews: vi.fn(), pbeNewsArticle: vi.fn() } }));
@@ -25,6 +25,24 @@ function renderNews(path: string, base = "/student/news") {
 
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(api.pbeNews).mockResolvedValue(articles); });
 
+it("renders protocol-relative hrefs as external links, never as in-app router links", () => {
+  render(<MemoryRouter>
+    <NewsDeepLink href="//evil.example/phish">Protocol relative</NewsDeepLink>
+    <NewsDeepLink href="/materials/123">Internal</NewsDeepLink>
+    <NewsDeepLink href="https://nadpbe.org/x">External</NewsDeepLink>
+  </MemoryRouter>);
+  const disguised = screen.getByText("Protocol relative").closest("a")!;
+  expect(disguised.getAttribute("href")).toBe("//evil.example/phish");
+  expect(disguised.getAttribute("target")).toBe("_blank");
+  expect(disguised.getAttribute("rel")).toBe("noreferrer");
+  const internal = screen.getByText("Internal").closest("a")!;
+  expect(internal.getAttribute("href")).toBe("/materials/123");
+  expect(internal.getAttribute("target")).toBeNull();
+  const external = screen.getByText("External").closest("a")!;
+  expect(external.getAttribute("target")).toBe("_blank");
+  expect(external.getAttribute("rel")).toBe("noreferrer");
+});
+
 it("renders feed cards with type kickers, summaries, dates, and source chips", async () => {
   renderNews("/news");
   expect(await screen.findByText("New PBE materials detected")).toBeInTheDocument();
@@ -45,19 +63,6 @@ it("renders feed cards with type kickers, summaries, dates, and source chips", a
   expect(api.pbeNews).toHaveBeenCalledWith("org-1");
 });
 
-it("badges articles published in the last week as New, and features the latest card", async () => {
-  vi.mocked(api.pbeNews).mockResolvedValue([
-    { id: "art-new", title: "Just posted", summary: "Fresh off the press.", publishedAtUtc: new Date().toISOString() },
-    ...articles,
-  ]);
-  renderNews("/news");
-  expect(await screen.findByText("Just posted")).toBeInTheDocument();
-  expect(screen.getByText("New", { selector: ".news-new-badge" })).toBeInTheDocument();
-  const cards = document.querySelectorAll(".news-card");
-  expect(cards[0]).toHaveClass("news-card-featured");
-  expect(cards[1]).not.toHaveClass("news-card-featured");
-});
-
 it("opens the article reader from a card link", async () => {
   vi.mocked(api.pbeNewsArticle).mockResolvedValue({ ...fullArticle, id: "art-2", title: "Event update" } as never);
   renderNews("/news", "/news");
@@ -69,7 +74,7 @@ it("opens the article reader from a card link", async () => {
 it("shows the empty state when nothing is published", async () => {
   vi.mocked(api.pbeNews).mockResolvedValue([]);
   renderNews("/news");
-  expect(await screen.findByText("Nothing new yet")).toBeInTheDocument();
+  expect(await screen.findByText("No PBE news yet")).toBeInTheDocument();
 });
 
 it("reports feed load failures with a retry", async () => {
@@ -111,7 +116,7 @@ it("omits the view-original link when the article has no source URL", async () =
 it("explains when an article is unavailable (draft or unknown)", async () => {
   vi.mocked(api.pbeNewsArticle).mockRejectedValue(new Error("Not found"));
   renderNews("/news/nope");
-  expect(await screen.findByText(/isn't available/)).toBeInTheDocument();
+  expect(await screen.findByText(/not available/)).toBeInTheDocument();
 });
 
 it("uses the coach base path for back navigation", async () => {

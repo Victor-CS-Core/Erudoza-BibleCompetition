@@ -23,10 +23,10 @@ describe('Simulation setup',()=>{
  fireEvent.click(screen.getByRole('tab',{name:'Team'}));
  expect(screen.queryByText(/The audio presenter must be a team member/)).not.toBeInTheDocument();
  });
- it('explains that full-event team rehearsals count toward Simulation achievement patches',()=>{
+ it('explains that full-event team rehearsals count toward Simulation honors',()=>{
  const save=vi.fn(); render(<SimulationEditor material={material} creatorId="u" onSave={save} pending={false}/>);
  fireEvent.click(screen.getByRole('tab',{name:'Review'}));
- expect(screen.getByText(/counts toward Simulation achievement patches/)).toBeInTheDocument();
+ expect(screen.getByText(/counts toward Simulation honors/)).toBeInTheDocument();
  expect(screen.getByText(/For XP and streak credit, use the solo timed rehearsal from Study instead/)).toBeInTheDocument();
  });
  it('blocks empty explicit chapters and locks full event count',()=>{

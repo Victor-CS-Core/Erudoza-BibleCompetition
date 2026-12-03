@@ -13,7 +13,7 @@ import { StudentTable } from "./StudentTable";
 import { StudentDashboardPanel } from "./StudentDashboardPanel";
 import { EngagementTab } from "./EngagementTab";
 import { SeasonStatusBadge } from "./SeasonStatusBadge";
-import { formatCoverageScope } from "./passageRanges";
+import { formatPassageCitation } from "./passageRanges";
 
 function QueryError({ retry, children }: { retry: () => void; children: string }) {
   return <Notice tone="danger">{children} <Button variant="secondary" onClick={retry}>Try again</Button></Notice>;
@@ -28,7 +28,7 @@ export function SeasonsListPage() {
     {seasons.isError && <QueryError retry={() => void seasons.refetch()}>Unable to load seasons.</QueryError>}
     <ul className="training-list">{seasons.data?.map(season => <li key={season.id}>
       <Panel as="div" className="season-list-item"><Link className="training-season-card" to={`/admin/seasons/${season.id}`}>
-        <div><h2>{season.name}</h2><p>{season.yearLabel} · {season.scopeUnitCount} {season.scopeUnitCount === 1 ? "verse" : "verses"} · {season.assignmentCount} {season.assignmentCount === 1 ? "assignment" : "assignments"}</p></div>
+        <div><h2>{season.name}</h2><p>{season.yearLabel} · {season.scopeUnitCount} verses · {season.assignmentCount} assignments</p></div>
         <SeasonStatusBadge status={season.status} />
       </Link></Panel></li>)}</ul>
     {seasons.data?.length === 0 && <Panel><p>No seasons yet. Create your first season to get started.</p></Panel>}
@@ -45,18 +45,8 @@ export function StudentsPage() {
   const [resetPassword, setResetPassword] = useState("");
   const [stateStudent, setStateStudent] = useState<Student | null>(null);
   const [dashboardStudent, setDashboardStudent] = useState<Student | null>(null);
+  const [tab, setTab] = useState<"directory" | "engagement">("directory");
   const location = useLocation();
-  const [searchParams, setSearchParams] = useSearchParams();
-  const [tab, setTab] = useState<"directory" | "engagement">(() => new URLSearchParams(location.search).get("tab") === "engagement" ? "engagement" : "directory");
-  // Coach overview deep links arrive pre-filtered: ?filter=review|not-started
-  // with the overview's season, or ?tab=engagement with the season for the
-  // Engagement tab's season filter. The URL is the source of truth so the
-  // filtered view is shareable and the notice can clear it.
-  const directoryFilter = searchParams.get("filter") === "review" || searchParams.get("filter") === "not-started" ? searchParams.get("filter") as "review" | "not-started" : null;
-  const filterSeasonId = directoryFilter ? searchParams.get("seasonId") : null;
-  useEffect(() => {
-    if (searchParams.get("tab") === "engagement") setTab("engagement");
-  }, [searchParams]);
   // The context links "Student directory" / "Add student" navigate to
   // #student-directory / #add-student. Those panels only exist on the
   // Directory tab, so sync the tab when the hash targets them — otherwise
@@ -80,12 +70,6 @@ export function StudentsPage() {
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   const students = useQuery({ queryKey: ["students", me?.organizationId], queryFn: () => api.students(me!.organizationId), enabled: !!me });
-  // The directory filter reuses the overview's own coverage computation:
-  // review = a coverage row with reviews due; not-started = no attempts yet.
-  const filterCoverage = useQuery({ queryKey: ["coverage", me?.organizationId, filterSeasonId], queryFn: () => api.coverage(me!.organizationId, filterSeasonId!), enabled: !!me && !!filterSeasonId });
-  const filterIds = filterCoverage.data ? new Set(filterCoverage.data.students.filter(s => directoryFilter === "review" ? s.reviewDueCount > 0 : s.attemptCount === 0).map(s => s.studentUserId)) : null;
-  const visibleStudents = students.data && directoryFilter ? (filterIds ? students.data.filter(s => filterIds.has(s.userId)) : []) : students.data;
-  const clearDirectoryFilter = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete("filter"); next.delete("seasonId"); return next; }, { replace: true });
   const create = useMutation({
     mutationFn: () => api.createStudent(me!.organizationId, { userName: userName.trim(), displayName: displayName.trim(), password }),
     onSuccess: () => { setError(null); toast.success("Student added."); setUserName(""); setDisplayName(""); setPassword(""); void queryClient.invalidateQueries({ queryKey: ["students"] }); },
@@ -103,7 +87,7 @@ export function StudentsPage() {
   });
   function onSubmit(event: FormEvent) { event.preventDefault(); if (!canCreate || create.isPending) return; setError(null); create.mutate(); }
 
-  return <div className="training-page students-page">
+  return <div className="training-page">
     <PageHeader title="Students" description="Add students and manage their sign-in details." />
 
     {error && !resetStudentId && <Notice tone="danger">{error}</Notice>}
@@ -113,19 +97,15 @@ export function StudentsPage() {
     </div>
     {tab === "directory" ? <>
     <Panel id="student-directory" tabIndex={-1}><h2>Student directory</h2>
-      {directoryFilter && (filterCoverage.isPending ? <p role="status">Loading the filtered list…</p> : filterCoverage.isError ? <QueryError retry={() => void filterCoverage.refetch()}>The filter could not load.</QueryError> : <Notice>Showing {visibleStudents?.length ?? 0} {visibleStudents?.length === 1 ? "student" : "students"} who {directoryFilter === "review" ? (visibleStudents?.length === 1 ? "has passages due for review" : "have passages due for review") : (visibleStudents?.length === 1 ? "hasn't started the assigned passage yet" : "haven't started the assigned passage yet")} in {filterCoverage.data?.seasonName ?? "this season"}. <Button variant="secondary" size="compact" onClick={clearDirectoryFilter}>Show everyone</Button></Notice>)}
       {students.isPending && <p role="status">Loading students…</p>}
       {students.isError && <QueryError retry={() => void students.refetch()}>Unable to load students.</QueryError>}
-      {visibleStudents && <StudentTable students={visibleStudents} renderActions={student => <>
-        <LinkButton size="compact" variant="primary" to={`/admin/assignments?studentId=${encodeURIComponent(student.userId)}`}>Manage assignments<span className="sr-only"> for {student.displayName}</span></LinkButton>
+      {students.data && <StudentTable students={students.data} renderActions={student => <>
+
         <Button size="compact" variant="secondary" onClick={() => setDashboardStudent(student)}>Dashboard<span className="sr-only"> for {student.displayName}</span></Button>
-        <span className="student-row-actions-quiet">
-          <Button size="compact" type="button" data-testid={`reset-password-${student.userName}`} variant="ghost" className="ds-button-quiet" disabled={reset.isPending}
-            onClick={() => { setResetStudentId(student.userId); setResetPassword(""); setError(null); }}>Reset password<span className="sr-only"> for {student.displayName}</span></Button>
-          {student.isActive === false
-            ? <Button size="compact" variant="ghost" className="ds-button-quiet" disabled={changeState.isPending} onClick={() => { changeState.reset(); setStateStudent(student); }}>Reactivate<span className="sr-only"> {student.displayName}</span></Button>
-            : <Button size="compact" variant="danger" disabled={changeState.isPending} onClick={() => { changeState.reset(); setStateStudent(student); }}>Deactivate<span className="sr-only"> {student.displayName}</span></Button>}
-        </span>
+        <LinkButton size="compact" variant="secondary" to={`/admin/assignments?studentId=${encodeURIComponent(student.userId)}`}>Manage assignments<span className="sr-only"> for {student.displayName}</span></LinkButton>
+        <Button size="compact" variant="ghost" disabled={changeState.isPending} onClick={() => { changeState.reset(); setStateStudent(student); }}>{student.isActive === false ? "Reactivate" : "Deactivate"}<span className="sr-only"> {student.displayName}</span></Button>
+        <Button size="compact" type="button" data-testid={`reset-password-${student.userName}`} variant="ghost" disabled={reset.isPending}
+          onClick={() => { setResetStudentId(student.userId); setResetPassword(""); setError(null); }}>Reset password<span className="sr-only"> for {student.displayName}</span></Button>
       </>} />}
       {stateStudent && <ConfirmationDialog title={`${stateStudent.isActive === false ? "Reactivate" : "Deactivate"} ${stateStudent.displayName}?`}
         description={stateStudent.isActive === false ? "The student can sign in again using their existing password. Saved assignments and progress remain available." : "The student will be signed out and cannot sign in or study. Their assignments, attempts and progress are preserved. You can reactivate them later."}
@@ -149,7 +129,7 @@ export function StudentsPage() {
         <Button data-testid="add-student" type="submit" disabled={!canCreate || create.isPending}>{create.isPending ? "Adding student…" : "Add student"}</Button>
       </form>
     </Panel>
-    </> : <EngagementTab initialSeasonId={searchParams.get("seasonId")} />}
+    </> : <EngagementTab />}
   </div>;
 }
 
@@ -180,9 +160,8 @@ export function AssignmentsPage() {
     {seasons.isPending && <p role="status">Loading seasons…</p>}
     {seasons.isError && <QueryError retry={() => void seasons.refetch()}>Unable to load seasons.</QueryError>}
     {!!seasons.data?.length && <label>Season <Select disabled={saving} value={season?.id ?? ""} onChange={event => changeContext("seasonId", event.target.value)}>
-      {!season && <option value="" disabled>Choose a season</option>}{seasons.data.map(item => <option value={item.id} key={item.id}>{item.name}{item.status === "Completed" || item.status === "Archived" ? " · Read-only" : item.status !== "Active" ? " · Not started" : ""}</option>)}</Select></label>}
+      {!season && <option value="" disabled>Choose a season</option>}{seasons.data.map(item => <option value={item.id} key={item.id}>{item.name}{item.status === "Completed" || item.status === "Archived" ? " · Read-only" : ""}</option>)}</Select></label>}
     </div>
-    {season && season.status !== "Active" && season.status !== "Completed" && season.status !== "Archived" && <Notice tone="info">This season hasn’t started yet. Students can’t see these assignments or study until the season is started. <LinkButton size="compact" variant="secondary" to={`/admin/seasons/${encodeURIComponent(season.id)}?step=students`}>Open the season planner to start it</LinkButton></Notice>}
     {studentId && students.isSuccess && !selectedStudent && <Notice tone="danger">This student is unavailable. Choose another student.</Notice>}
     {students.data?.length === 0 && <Panel><p>No students yet.</p><LinkButton to="/admin/students">Add a student</LinkButton></Panel>}
     {requestedId && seasons.isSuccess && !season && <Notice tone="danger">This season is unavailable. Choose another season.</Notice>}
@@ -194,9 +173,9 @@ export function AssignmentsPage() {
       {coverage.data?.students.length === 0 && <p>No assigned students yet. Choose a student above to assign their first passage.</p>}
       {!!coverage.data?.students.length && <div className="training-table-scroll assignment-coverage-scroll" role="region" aria-label="Assigned passage coverage" tabIndex={0}><table className="training-table" data-testid="coverage-table"><thead><tr><th>Student</th><th>Assignment</th><th>Passages</th><th>Mastered</th><th>Due</th><th>Attempts</th><th>Actions</th></tr></thead><tbody>
         {coverage.data.students.filter(student => !studentId || student.studentUserId === studentId).map((student, index) => <tr key={`${student.studentUserId}-${student.assignmentType}-${student.bookKey}-${student.startChapter}-${student.startVerse}-${student.endChapter}-${student.endVerse}-${index}`}>
-          <td><span className="profile-person"><ProfileAvatar userId={student.studentUserId} displayName={student.displayName} size={40} /><span><Link to={`/admin/seasons/${season.id}/students/${student.studentUserId}/progress`}>{student.displayName}</Link><p>{student.userName}<span className="assignment-type-inline"> · {assignmentLabels[student.assignmentType] ?? "Assigned study"}</span></p></span></span></td>
-          <td>{assignmentLabels[student.assignmentType] ?? "Assigned study"}</td><td>{formatCoverageScope(student)}<p>{student.eligibleUnitCount} required {student.eligibleUnitCount === 1 ? "verse" : "verses"}{student.rangeCount > 1 ? " total" : ""}</p>{!!student.optionalUnitCount && <p>Plus {student.optionalUnitCount} optional {student.optionalUnitCount === 1 ? "verse" : "verses"} — not counted toward coverage</p>}</td>
-          <td data-label="Mastered">{student.masteredCount}</td><td data-label="Due">{student.reviewDueCount}</td><td data-label="Attempts">{student.attemptCount}</td><td><LinkButton size="compact" variant="secondary" to={`?seasonId=${encodeURIComponent(season.id)}&studentId=${encodeURIComponent(student.studentUserId)}`}>Manage<span className="assignment-manage-more"> assignments</span><span className="sr-only"> for {student.displayName}</span></LinkButton></td>
+          <td><span className="profile-person"><ProfileAvatar userId={student.studentUserId} displayName={student.displayName} /><span><Link to={`/admin/seasons/${season.id}/students/${student.studentUserId}/progress`}>{student.displayName}</Link><p>{student.userName}</p></span></span></td>
+          <td>{assignmentLabels[student.assignmentType] ?? "Assigned study"}</td><td>{formatPassageCitation(student)}<p>{student.eligibleUnitCount} verses</p></td>
+          <td>{student.masteredCount}</td><td>{student.reviewDueCount}</td><td>{student.attemptCount}</td><td><LinkButton size="compact" variant="secondary" to={`?seasonId=${encodeURIComponent(season.id)}&studentId=${encodeURIComponent(student.studentUserId)}`}>Manage assignments<span className="sr-only"> for {student.displayName}</span></LinkButton></td>
         </tr>)}
       </tbody></table></div>}
     </Panel>}
