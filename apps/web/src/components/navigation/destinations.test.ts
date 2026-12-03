@@ -5,15 +5,14 @@ it("offers coach management only in coach navigation", () => {
  expect(JSON.stringify(navigation(false))).not.toContain("/admin/coaches");
 });
 
-it("keeps five student destinations with study modes consolidated under Study", () => {
+it("keeps six student destinations with study modes consolidated under Study", () => {
   const items = navigation(false, "season with spaces");
-  expect(items.map(item => item.id)).toEqual(["home", "study", "news", "practice", "profile"]);
+  expect(items.map(item => item.id)).toEqual(["home", "study", "news", "practice", "progress", "profile"]);
   expect(items.find(item => item.id === "study")?.to).toBe("/student/study?seasonId=season%20with%20spaces");
   expect(currentDestination(items, "/student/sessions/saved/recap")?.id).toBe("study");
   // Legacy library/honors routes and every study mode resolve to the consolidated destinations.
   expect(currentDestination(items, "/student/library")?.id).toBe("study");
-  expect(currentDestination(items, "/student/honors")?.id).toBe("home");
-  expect(currentDestination(items, "/student/progress")?.id).toBe("home");
+  expect(currentDestination(items, "/student/honors")?.id).toBe("progress");
   expect(currentDestination(items, "/student/study")?.id).toBe("study");
   expect(navigation(true).some(item => item.id === "honors")).toBe(false);
 });
@@ -25,8 +24,8 @@ it("keeps ten focused coach destinations with five default shortcuts", () => {
   expect(items.some(item => item.id === "wiki")).toBe(false);
   // Students no longer duplicates the Assignments destination as a child link.
   expect(items.find(item => item.id === "students")?.children?.map(child => child.id)).toEqual(["directory", "add-student"]);
-  // Team Practice is coach-led now: events and invitations are the coach actions.
-  expect(items.find(item => item.id === "practice")?.children?.map(child => child.id)).toEqual(["events", "create-event", "rooms", "invitations"]);
+  // Team Practice keeps room and invitation actions; bank, honors and progress are page sections.
+  expect(items.find(item => item.id === "practice")?.children?.map(child => child.id)).toEqual(["rooms", "create-room", "invitations"]);
 });
 
 it("offers the shared Scripture reader in both modes with season context", () => {
@@ -75,17 +74,4 @@ it("hides PBE materials/news and the invite link from regular admins", () => {
   // Unknown roles default to the least-privilege view: no materials/news.
   expect(navigation(true, "s").some(item => item.id === "materials")).toBe(false);
   expect(navigation(true, "s", false, "Owner").find(item => item.id === "coaches")?.children?.some(child => child.id === "invite-coach")).toBe(true);
-});
-
-it("drops the Team Practice section shortcuts when Team Practice is disabled, keeping the hub itself", () => {
-  const coachEnabled = navigation(true, "s", false, "Owner").find(item => item.id === "practice")!;
-  expect(coachEnabled.children?.map(child => child.to)).toEqual(expect.arrayContaining(["/admin/practice#events", "/admin/practice#rooms"]));
-  const coachDisabled = navigation(true, "s", false, "Owner", false).find(item => item.id === "practice")!;
-  expect(coachDisabled.to).toBe("/admin/practice");
-  expect(coachDisabled.children).toBeUndefined();
-  const studentEnabled = navigation(false, "s").find(item => item.id === "practice")!;
-  expect(studentEnabled.children?.length).toBeGreaterThan(0);
-  const studentDisabled = navigation(false, "s", false, undefined, false).find(item => item.id === "practice")!;
-  expect(studentDisabled.to).toBe("/student/practice?seasonId=s");
-  expect(studentDisabled.children).toBeUndefined();
 });
