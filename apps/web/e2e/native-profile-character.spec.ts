@@ -18,8 +18,8 @@ test('coach character, sash, avatar and share persist through the real profile A
  await login(page);await page.goto('/admin/profile');await ready(page);
  expect((await readProfile(page)).honors.filter(h=>h.earnedAtUtc)).toHaveLength(3);
  await nav(page,'Character');for(const name of ['Female','Low bun','Red','Deep','Blue','Master Guide · coach','Starlight Camp'])await choose(page,name);await ready(page);
- await nav(page,'Honors');
- for(const [index,key] of ['solo:exact-recall','solo:chapter-strong','team:first-fellowship'].entries())await page.getByRole('combobox',{name:`Honor in spot ${index+1}`,exact:true}).selectOption(key);
+ await nav(page,'Achievement patches');
+ for(const [index,key] of ['solo:exact-recall','solo:chapter-strong','team:first-fellowship'].entries())await page.getByRole('combobox',{name:`Achievement patch in spot ${index+1}`,exact:true}).selectOption(key);
  await nav(page,'Profile');await page.locator('.avatar-options').getByRole('button',{name:'Character',exact:true}).click();await save(page);
  const stored=await readProfile(page);expect(stored).toMatchObject({avatarKind:'character',canUseMasterGuide:true,character:{bodyType:'female',style:'low-bun',hairColor:'red',skin:'deep',eyes:'blue',attire:'coach',background:'starlight',slots:['solo:exact-recall','solo:chapter-strong','team:first-fellowship']}});
  await page.reload();await ready(page);await expect(page.locator('[data-profile-user] img[data-character-portrait]').first()).toBeVisible();
@@ -44,7 +44,7 @@ test('coach character, sash, avatar and share persist through the real profile A
  expect(errors).toEqual([]);
 });
 
-test('student defaults, locked Honors, saved identity and device-native sharing',async({page},info)=>{
+test('student defaults, locked Achievement patches, saved identity and device-native sharing',async({page},info)=>{
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
  // Only the unavailable OS chooser is substituted. Canvas, login, assets and persistence are real.
  await page.addInitScript(()=>{
@@ -55,11 +55,11 @@ test('student defaults, locked Honors, saved identity and device-native sharing'
  const initial=await readProfile(page);expect(initial.character.slots).toEqual([null,null,null]);expect(initial.honors.every(h=>!h.earnedAtUtc)).toBe(true);expect(initial.canUseMasterGuide).toBe(false);
  await nav(page,'Character');await expect(page.getByRole('button',{name:'Master Guide · coach',exact:true})).toBeDisabled();for(const name of ['Short locs','Black','Deep','Blue','Woodland Basecamp'])await choose(page,name);
  await nav(page,'Profile');await page.locator('.avatar-options').getByRole('button',{name:'Character',exact:true}).click();await save(page);
- await nav(page,'Honors');await expect(page.getByRole('button',{name:/^Use .+ as profile image$/}).first()).toBeDisabled();
+ await nav(page,'Achievement patches');await expect(page.getByRole('button',{name:/^Use .+ as profile image$/}).first()).toBeDisabled();
  await nav(page,'Share');await expect(page.getByRole('button',{name:/^Add .+ patch$/})).toHaveCount(0);await expect(page.getByRole('button',{name:'Share image',exact:true})).toBeEnabled();await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Share image',exact:true}).tap();
  const payload=await page.evaluate(async()=>{const t=window as unknown as {shared:ShareData;active:boolean};const file=t.shared.files![0];const png=await new Promise<string>(resolve=>{const r=new FileReader();r.onload=()=>resolve((r.result as string).split(',')[1]);r.readAsDataURL(file);});return {keys:Object.keys(t.shared),active:t.active,name:file.name,type:file.type,png};});
  expect({...payload,png:undefined}).toEqual({keys:['files'],active:true,name:'pathfinder.png',type:'image/png',png:undefined});expect(payload.png).toBe(await page.locator('.share-canvas').evaluate(c=>(c as HTMLCanvasElement).toDataURL().split(',')[1]));
- for(const width of [1440,390,320]){await page.setViewportSize({width,height:844});for(const section of ['Profile','Character','Honors','Share']){await nav(page,section);await ready(page);await assertNoOverflow(page);if(section==='Character')await page.screenshot({path:info.outputPath(`student-character-${width}.png`),fullPage:true});}await expect(page.getByRole('button',{name:'Share image',exact:true})).toBeEnabled();await page.screenshot({path:info.outputPath(`student-share-${width}.png`),fullPage:true});}
+ for(const width of [1440,390,320]){await page.setViewportSize({width,height:844});for(const section of ['Profile','Character','Achievement patches','Share']){await nav(page,section);await ready(page);await assertNoOverflow(page);if(section==='Character')await page.screenshot({path:info.outputPath(`student-character-${width}.png`),fullPage:true});}await expect(page.getByRole('button',{name:'Share image',exact:true})).toBeEnabled();await page.screenshot({path:info.outputPath(`student-share-${width}.png`),fullPage:true});}
  await logout(page);await login(page);await page.goto('/admin/profile');await ready(page);expect((await readProfile(page)).character.bodyType).toBe('female');
  expect(errors).toEqual([]);
 });

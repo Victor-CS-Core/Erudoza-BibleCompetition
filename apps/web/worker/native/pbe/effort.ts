@@ -3,7 +3,7 @@ import type { RequestContext } from '../types';
 import type { PbeMode } from './types';
 import type { PbeAttempt, PbeSession } from './sessions';
 import type { DayRecord, WeekRecord, Writes } from '../training/store';
-import { awardStreakBadges, identity, preference, recordBests, resolvePreference, write } from '../training/store';
+import { awardStreakBadges, creditedWithinSpacing, identity, preference, recordBests, resolvePreference, write } from '../training/store';
 import type { BestsInput } from '../training/store';
 import { awardXp, xpReward, xpSummary, XP_VALUES, type XpEvent } from '../training/xp';
 import { getDailyQuests, inTeamRoom, progressQuests, questDto, QUEST_DEFS, type QuestKey } from '../training/quests';
@@ -87,6 +87,12 @@ export async function creditPbePracticeDay(ctx: RequestContext, w: Writes, s: Pb
     const dayId = identity(ctx, c.localDate), day = await ctx.store.get<DayRecord>('training-day', dayId, ctx.orgId);
     s.creditedLocalDate = c.localDate;
     if (day)
+        return false;
+    // Spacing guard (training:preference/device-timezone-adoption-unbounded-day-credit):
+    // same rule as the Memory path in training/store.ts — a brand-new credited
+    // day <20h after the most recent credited day is marked handled (the date
+    // is set above) with no day record, day XP, week, or streak writes.
+    if (await creditedWithinSpacing(ctx, at))
         return false;
     s.newlyCreditedDay = true;
     write(ctx, w, 'training-day', dayId, { id: dayId, localDate: c.localDate, timeZone: c.timeZone, firstQualifiedAtUtc: at, sessionId: s.id, credited: true }, null);

@@ -116,6 +116,32 @@ export async function scopeVersion(sources: Source[]) { const bytes = await cryp
 export const startPayload = (seasonId: string, mode: string, training: StartTrainingContext) => JSON.stringify({ seasonId, mode, training: { clientStartId: training.clientStartId, timeZone: training.timeZone, missionId: training.missionId, missionRevision: training.missionRevision, step: training.step } });
 export const defaultPreferences = (): TrainingPreferences => ({ timeZone: 'UTC', weeklyTarget: 5, pending: null });
 export async function preference(ctx: RequestContext) { return ctx.store.get<PreferenceRecord>('training-preferences', identity(ctx), ctx.orgId); }
+/** Minimum real time between two credited training days (L2 spacing guard). */
+export const DAY_CREDIT_MIN_SPACING_MS = 20 * 3600_000;
+/**
+ * When the learner's most recent credited training day first qualified, read
+ * from the training-day records directly (creditedDates() returns dates only).
+ */
+export async function lastCreditedDayAtUtc(ctx: RequestContext): Promise<string | null> {
+    const days = await ctx.store.list<DayRecord>('training-day', ctx.orgId, { ownerId: ctx.actor.userId, limit: 5000 });
+    let last: string | null = null;
+    for (const d of days)
+        if (d.credited && d.firstQualifiedAtUtc && (!last || d.firstQualifiedAtUtc > last))
+            last = d.firstQualifiedAtUtc;
+    return last;
+}
+/** True when a new day credit at `atUtc` would land inside the spacing window. */
+export async function creditedWithinSpacing(ctx: RequestContext, atUtc: string): Promise<boolean> {
+    const last = await lastCreditedDayAtUtc(ctx);
+    if (last === null)
+        return false;
+    // Only a credit landing AFTER the most recent credited day can be a
+    // spacing violation (zone adoption claiming the next day early). A credit
+    // dated at or before it — e.g. a session-start (mission) date credited by
+    // attempts that land after midnight — is a different day, not a repeat.
+    const diff = Date.parse(atUtc) - Date.parse(last);
+    return diff >= 0 && diff < DAY_CREDIT_MIN_SPACING_MS;
+}
 export function write<T>(ctx: RequestContext, w: Writes, kind: string, id: string, value: T, previous: Stored<T> | null, seasonId?: string) {
     w.statements.push(previous ? ctx.store.update(kind, id, ctx.orgId, value, previous.revision) : ctx.store.insertion(kind, id, ctx.orgId, value, { ownerId: ctx.actor.userId, seasonId }));
     if (previous)
@@ -251,7 +277,14 @@ export async function applyAcceptedAttempt(ctx: RequestContext, session: Session
     if (qualifies && !training.creditedLocalDate) {
         const c = resolveTrainingCalendar(at, p), dayId = identity(ctx, sessionDate), day = await ctx.store.get<DayRecord>('training-day', dayId, ctx.orgId);
         training.creditedLocalDate = sessionDate;
-        if (!day) {
+        // Spacing guard (training:preference/device-timezone-adoption-unbounded-day-credit):
+        // a brand-new credited day landing <20h after the most recent credited
+        // day reuses the "day already exists" outcome exactly — the date is
+        // marked handled above, but no day record, day XP, week, or streak
+        // writes happen. Attempt XP and mastery still count normally. Zone
+        // adoption itself is unchanged (traveling learners keep their zone).
+        const tooSoon = !day && await creditedWithinSpacing(ctx, at);
+        if (!day && !tooSoon) {
             training.newlyCreditedDay = true;
             write(ctx, w, 'training-day', dayId, { id: dayId, localDate: sessionDate, timeZone: c.timeZone, firstQualifiedAtUtc: at, sessionId: session.id, credited: true }, null);
             xpEvents.push({ kind: 'day', amount: XP_VALUES.dayCredited });

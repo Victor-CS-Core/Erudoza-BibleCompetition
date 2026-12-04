@@ -14,6 +14,7 @@ import { handleCoachManagement } from "./onboarding/invitations";
 import { runScheduledWatch } from "./application/pbe-materials";
 import { runTeamPracticeScan } from "./practice/events";
 import { runRetentionPurge } from "./retention";
+import { drainSeasonWipeTombstones } from "./practice/wipe";
 import { enforcePerimeter } from "./perimeter";
 import { handleControlCenter, handleSupportIngest, runMasterDigest } from "./control-center";
 import { recordErrorEvent } from "./error-events";
@@ -116,6 +117,14 @@ export default {
       console.log(`Master digest composed for week of ${digest.weekStart}: ${digest.newUsers} new users, ${digest.sessions} sessions, ${digest.openTickets} open tickets.`);
     } catch (error) {
       console.error("Master digest scheduled run failed", error instanceof Error ? error.message : "UnknownError");
+    }
+    // Season-wipe tombstones: retry Durable Object wipes that did not fully
+    // succeed during a season deletion. Independent of the jobs above.
+    try {
+      const drained = await drainSeasonWipeTombstones(env);
+      if (drained.drained || drained.remaining) console.log(`Season wipe drain scheduled run: cleared ${drained.drained} tombstone(s), ${drained.remaining} still pending.`);
+    } catch (error) {
+      console.error("Season wipe drain scheduled run failed", error instanceof Error ? error.message : "UnknownError");
     }
   }
 };

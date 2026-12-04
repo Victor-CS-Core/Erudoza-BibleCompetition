@@ -3,7 +3,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, expect, it, vi } from "vitest";
 import { api } from "../../api/client";
-import { NewsPage } from "./NewsPage";
+import { NewsDeepLink, NewsPage } from "./NewsPage";
 import { ArticleTypeArt } from "./articleTypeArt";
 
 vi.mock("../../api/client", () => ({ api: { pbeNews: vi.fn(), pbeNewsArticle: vi.fn() } }));
@@ -24,6 +24,24 @@ function renderNews(path: string, base = "/student/news") {
 }
 
 beforeEach(() => { vi.clearAllMocks(); vi.mocked(api.pbeNews).mockResolvedValue(articles); });
+
+it("renders protocol-relative hrefs as external links, never as in-app router links", () => {
+  render(<MemoryRouter>
+    <NewsDeepLink href="//evil.example/phish">Protocol relative</NewsDeepLink>
+    <NewsDeepLink href="/materials/123">Internal</NewsDeepLink>
+    <NewsDeepLink href="https://nadpbe.org/x">External</NewsDeepLink>
+  </MemoryRouter>);
+  const disguised = screen.getByText("Protocol relative").closest("a")!;
+  expect(disguised.getAttribute("href")).toBe("//evil.example/phish");
+  expect(disguised.getAttribute("target")).toBe("_blank");
+  expect(disguised.getAttribute("rel")).toBe("noreferrer");
+  const internal = screen.getByText("Internal").closest("a")!;
+  expect(internal.getAttribute("href")).toBe("/materials/123");
+  expect(internal.getAttribute("target")).toBeNull();
+  const external = screen.getByText("External").closest("a")!;
+  expect(external.getAttribute("target")).toBe("_blank");
+  expect(external.getAttribute("rel")).toBe("noreferrer");
+});
 
 it("renders feed cards with type kickers, summaries, dates, and source chips", async () => {
   renderNews("/news");

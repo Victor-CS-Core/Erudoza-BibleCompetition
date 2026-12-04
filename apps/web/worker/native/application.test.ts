@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { pbkdf2Sync } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createNativeTestApp, TEST_ORG } from './test-runtime';
 import { atomic } from './application/model';
@@ -21,13 +22,41 @@ it('serves a student session history page and CSV export instead of 404',async()
  expect(csv.headers.get('content-type')).toContain('text/csv');
  expect((await csv.text()).length).toBeGreaterThan(0);
 });
+it('gates the season assignment roster to admins while students see only their own',async()=>{
+ const {season,pack,student}=await setup('roster-gate');
+ expect((await call(`/seasons/${season.id}/assignments`,'POST',{studentUserId:student.userId,contentPackId:pack.id,type:'PrimarySpecialist',range:passage})).status).toBe(200);
+ // Content Manager adult user, inserted directly (same pattern as pbe-materials.test.ts).
+ const salt = Buffer.alloc(16, 7);
+ const hash = `pbkdf2:${salt.toString('base64')}:${pbkdf2Sync('Admin!123', salt, 100000, 32, 'sha256').toString('base64')}`;
+ await app.db.prepare("INSERT INTO Users(id,org_id,user_name,display_name,kind,role,password_hash,credential_version) VALUES(?,?,?,?,?,?,?,?)")
+  .bind(crypto.randomUUID(), TEST_ORG, 'roster-content-manager', 'Roster content manager', 'Adult', 'Content Manager', hash, 'v1').run();
+ const cmLogin = await app.fetch('/api/v1/auth/login', { method: 'POST', headers: { Origin: 'https://erudoza.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: 'roster-content-manager', password: 'Admin!123' }) });
+ const cmCookie = cmLogin.headers.get('set-cookie')!.split(';')[0];
+ // Content Manager is neither admin nor learner: the enriched roster is denied.
+ expect((await call(`/seasons/${season.id}/assignments`, 'GET', undefined, cmCookie)).status).toBe(403);
+ // Season detail itself stays reachable for the Content Manager (only the roster is gated).
+ expect((await call(`/seasons/${season.id}`, 'GET', undefined, cmCookie)).status).toBe(200);
+ // Student still sees only their own assignments.
+ const studentLogin = await app.fetch('/api/v1/auth/login', { method: 'POST', headers: { Origin: 'https://erudoza.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: 'roster-gate', password: 'Testing!123' }) });
+ const studentCookie = studentLogin.headers.get('set-cookie')!.split(';')[0];
+ const own = await call(`/seasons/${season.id}/assignments`, 'GET', undefined, studentCookie);
+ expect(own.status).toBe(200);
+ const ownList = await own.json() as { studentUserId: string }[];
+ expect(ownList).toHaveLength(1);
+ expect(ownList[0].studentUserId).toBe(student.userId);
+ // Owner keeps the full enriched roster.
+ const full = await call(`/seasons/${season.id}/assignments`);
+ expect(full.status).toBe(200);
+ const fullList = await full.json() as { studentUserId: string; studentDisplayName: string | null }[];
+ expect(fullList.some(a => a.studentUserId === student.userId && a.studentDisplayName === 'roster-gate')).toBe(true);
+});
 it('excludes legacy mastery from current coverage without dropping review evidence',async()=>{
  const {season,pack,student}=await setup('legacy-mastery');await call(`/seasons/${season.id}/assignments`,'POST',{studentUserId:student.userId,contentPackId:pack.id,type:'PrimarySpecialist',range:passage});
  const sources=await (await call(`/content-packs/${pack.id}/source-units`)).json() as {id:string;verse:number}[];const source=sources.find(s=>s.verse===1)!;
  const store=new Store(app.db as unknown as D1Database),value={studentUserId:student.userId,sourceUnitId:source.id,level:'Mastered',algorithmVersion:'v1-scaffold',reviewDueAt:'2020-01-01T00:00:00Z'};
  await store.insert('mastery','legacy-test',TEST_ORG,value,{seasonId:season.id,ownerId:student.userId});
  let coverage=await (await call(`/seasons/${season.id}/coverage`)).json() as {students:{masteredCount:number;reviewDueCount:number}[]};expect(coverage.students[0]).toMatchObject({masteredCount:0,reviewDueCount:1});
- await store.put('mastery','legacy-test',TEST_ORG,{...value,algorithmVersion:'v2-skill-evidence'},1);
+ await store.put('mastery','legacy-test',TEST_ORG,{...value,algorithmVersion:'v3-partial-credit'},1);
  coverage=await (await call(`/seasons/${season.id}/coverage`)).json() as typeof coverage;expect(coverage.students[0].masteredCount).toBe(1);
 });
 it('reports every assignment range in coverage while keeping the deduplicated verse total', async () => {

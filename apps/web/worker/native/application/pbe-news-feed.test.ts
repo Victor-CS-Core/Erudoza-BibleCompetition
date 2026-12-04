@@ -25,10 +25,45 @@ const ARTICLE_HTML = `<!doctype html><html><head>
 <p>Short.</p>
 </body></html>`;
 
+// Instrumentation for the extract body-cap test: an oversized drip body whose
+// producer counts pulls and records cancellation, so the test can observe how
+// much of the stream the extractor actually consumed (its output alone would
+// be byte-identical between the capped reader and the old res.text() read).
+let dripPulls = 0;
+let dripCancelled = false;
+
 const outbound = async (request: TestRequest): Promise<TestResponse> => {
   const url = request.url;
   if (url === 'https://example.com/article') {
     return new TestServiceResponse(ARTICLE_HTML, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  }
+  if (url === 'https://example.com/drip') {
+    dripPulls = 0; dripCancelled = false;
+    const head = new TextEncoder().encode(ARTICLE_HTML);
+    const filler = new Uint8Array(32 * 1024).fill(120); // 'x' * 32 KiB per chunk
+    // Finite but far beyond the 500 KiB extract cap: the article head followed
+    // by ~50 MiB of filler, then the stream ends. (An endless stream crashes
+    // the Miniflare harness process before the worker can cancel it; a finite
+    // oversized body exercises the same capped-reader path, and the
+    // pull/cancel assertions below still prove the reader stopped early.)
+    const fillerChunks = 1600; // 1600 * 32 KiB = ~50 MiB
+    let sent = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        dripPulls++;
+        if (sent > fillerChunks) { controller.close(); return; }
+        controller.enqueue(sent === 0 ? head : filler);
+        sent++;
+      },
+      cancel() { dripCancelled = true; },
+    });
+    return new TestServiceResponse(stream, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+  }
+  if (url === 'https://example.com/redirect-article') {
+    return new TestServiceResponse('', { status: 302, headers: { Location: '/article' } });
+  }
+  if (url === 'https://example.com/redirect-loopback') {
+    return new TestServiceResponse('', { status: 302, headers: { Location: 'http://127.0.0.1:8080/article' } });
   }
   if (url === 'https://example.com/file.pdf') {
     return new TestServiceResponse('%PDF-1.4 fake', { status: 200, headers: { 'Content-Type': 'application/pdf' } });
@@ -170,6 +205,63 @@ it('gates and fails the extract endpoint safely', async () => {
   expect(await down.text()).toContain('could not be fetched');
 });
 
+it('stops consuming an oversized body at the extract cap instead of buffering it whole', async () => {
+  // The drip body is ~50 MiB and the old code cleared its abort timer before
+  // reading, so unfixed code buffers it whole (and the pull/cancel assertions
+  // below fail); the capped reader cancels at the cap.
+  const res = await Promise.race([
+    asContentManager('/pbe-news/extract', { url: 'https://example.com/drip' }),
+    new Promise<never>((_, reject) => setTimeout(() => reject(new Error('extract did not finish: body read was not capped')), 20000)),
+  ]);
+  expect(res.status).toBe(200);
+  const draft = await res.json() as Record<string, unknown>;
+  expect(draft.title).toBe('A very long announcement title that definitely exceeds ninety characters in total length');
+  // Consumption, not output: the producer was cancelled, and the bytes pulled
+  // stayed within the 500 KiB cap plus read-ahead slack (32 KiB chunks).
+  expect(dripCancelled).toBe(true);
+  expect(dripPulls).toBeLessThanOrEqual(24);
+}, 30000);
+
+it('rejects non-public and credentialed extract URLs and re-validates every redirect hop', async () => {
+  // Direct non-public literals and embedded credentials never reach fetch.
+  for (const bad of [
+    'http://127.0.0.1/article',
+    'http://127.1/article',
+    'http://[::1]/article',
+    'http://10.0.0.5/article',
+    'http://192.168.1.10/article',
+    'http://169.254.169.254/latest/meta-data',
+    'http://localhost/article',
+    'http://localhost./article',
+    // WHATWG URL canonicalizes these IPv4-mapped literals to hex form
+    // (::ffff:7f00:1 is 127.0.0.1, ::ffff:0a00:1 is 10.0.0.1).
+    'http://[::ffff:7f00:1]/article',
+    'http://[::ffff:0a00:1]/article',
+    'https://user:pass@example.com/article',
+  ]) {
+    expect([bad, (await asContentManager('/pbe-news/extract', { url: bad })).status]).toEqual([bad, 400]);
+  }
+  // A public page that redirects to a loopback address is rejected at the hop.
+  expect((await asContentManager('/pbe-news/extract', { url: 'https://example.com/redirect-loopback' })).status).toBe(400);
+  // A public page that redirects (relatively) to another public page still extracts.
+  const ok = await asContentManager('/pbe-news/extract', { url: 'https://example.com/redirect-article' });
+  expect(ok.status).toBe(200);
+  const draft = await ok.json() as Record<string, unknown>;
+  expect(draft.sourceUrl).toBe('https://example.com/article');
+  expect(draft.title).toBe('A very long announcement title that definitely exceeds ninety characters in total length');
+});
+
+it('rejects protocol-relative linked-material hrefs but accepts internal paths and http(s) links', async () => {
+  for (const href of ['//evil.example/phish', '/\\evil.example/phish']) {
+    const res = await asContentManager('/pbe-news/articles', { ...fullArticle(), linkedMaterials: [{ label: 'Study guide', href }] });
+    expect([href, res.status]).toEqual([href, 400]);
+  }
+  const internal = await asContentManager('/pbe-news/articles', { ...fullArticle(), linkedMaterials: [{ label: 'Library', href: '/materials/123' }] });
+  expect(internal.status).toBe(201);
+  const external = await asContentManager('/pbe-news/articles', { ...fullArticle(), linkedMaterials: [{ label: 'NAD', href: 'https://nadpbe.org/x' }] });
+  expect(external.status).toBe(201);
+});
+
 it('backfills defaults for legacy article rows on every read path', async () => {
   const legacy = {
     id: 'legacy-article-1', title: 'Old announcement', summary: 'Legacy summary.',
@@ -220,4 +312,30 @@ it('publishes an article and the student feed shows the new fields', async () =>
   const detail = await (await asStudent(`/pbe-news/${articleId}`)).json() as Record<string, unknown>;
   expect(detail.sections).toHaveLength(1);
   expect(detail.articleType).toBe('study-material');
+});
+
+it('lets a Content Manager edit drafts but only the Owner edit a published article in place', async () => {
+  const created = await asContentManager('/pbe-news/articles', fullArticle());
+  const articleId = (await created.json() as { id: string }).id;
+
+  // Draft: Content Manager edit works.
+  const draftEdit = await asContentManager(`/pbe-news/articles/${articleId}`, { ...fullArticle(), title: 'Draft edit by CM' }, 'PUT');
+  expect(draftEdit.status).toBe(200);
+  expect((await draftEdit.json() as Record<string, unknown>).title).toBe('Draft edit by CM');
+
+  expect((await asOwner(`/pbe-news/articles/${articleId}/publish`, {})).status).toBe(200);
+
+  // Published: the same Content Manager edit is now a publish decision -> 403, content unchanged.
+  const liveEdit = await asContentManager(`/pbe-news/articles/${articleId}`, { ...fullArticle(), title: 'Live rewrite by CM' }, 'PUT');
+  expect(liveEdit.status).toBe(403);
+  const detail = await (await asStudent(`/pbe-news/${articleId}`)).json() as Record<string, unknown>;
+  expect(detail.title).toBe('Draft edit by CM');
+  expect(detail.status).toBe('published');
+
+  // Owner can still edit the published article in place.
+  const ownerEdit = await asOwner(`/pbe-news/articles/${articleId}`, { ...fullArticle(), title: 'Live edit by Owner' }, 'PUT');
+  expect(ownerEdit.status).toBe(200);
+  const ownerBody = await ownerEdit.json() as Record<string, unknown>;
+  expect(ownerBody.title).toBe('Live edit by Owner');
+  expect(ownerBody.status).toBe('published');
 });

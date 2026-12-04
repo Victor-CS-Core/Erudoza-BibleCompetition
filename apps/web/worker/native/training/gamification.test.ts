@@ -6,7 +6,7 @@ import { awardXp, levelForXp, levelNameFor, XP_VALUES, type XpRecord } from './x
 import { generateDailyQuests, progressQuests, questDto, sessionCompleteQuests, questEligibility, inTeamRoom, QUEST_DEFS, type QuestKey, type QuestState } from './quests';
 import { makeRecap } from './store';
 import type { Session } from '../study/routes';
-import { engagementOverview, studentExportCsv, studentSessionHistory } from '../application/engagement';
+import { csvCell, engagementOverview, studentExportCsv, studentSessionHistory } from '../application/engagement';
 import { identity, preference, resolvePreference } from './store';
 import { resolveTrainingCalendar } from './calendar';
 import { trainingNow } from './clock';
@@ -214,6 +214,16 @@ it('builds the coach engagement overview from student records', async () => {
     expect(row.xpThisWeek).toBeGreaterThan(0);
     expect(row.level).toBeGreaterThanOrEqual(1);
     expect(row.levelName).toBeTruthy();
+});
+
+it('neutralizes formula-leading CSV cells while leaving ordinary cells untouched', () => {
+    for (const v of ['=2+5', '+2+5', '-2+5', '@SUM(A1:A9)', '\t=2+5']) expect(csvCell(v)).toBe(`"'${v}"`);
+    expect(csvCell('session')).toBe('"session"');
+    expect(csvCell(58)).toBe('"58"');
+    expect(csvCell('true')).toBe('"true"');
+    expect(csvCell('')).toBe('""');
+    expect(csvCell(null)).toBe('""');
+    expect(csvCell('say "hi"')).toBe('"say ""hi"""');
 });
 
 it('paginates session history and exports CSV', async () => {

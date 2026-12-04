@@ -18,7 +18,10 @@ erudoza.*.db
 
 # Secrets
 .env
+.env.*
 .env.local
+*.pem
+*.key
 appsettings.Local.json
 *.user
 secrets.json

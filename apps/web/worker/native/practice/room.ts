@@ -1,6 +1,6 @@
 import {maintenanceOffline,dispatchMaintenance,MAINTENANCE_PREFIX} from '../maintenance/protocol';
 import {DurableObject} from "cloudflare:workers";
-import type {Env,RequestContext} from "../types";
+import type {Actor,Env,RequestContext} from "../types";
 import {body,HttpError,json} from "../types";
 import {authenticate,checkOrigin} from "../auth";
 import {Store} from "../store";
@@ -42,7 +42,12 @@ export class PracticeRoom extends DurableObject<Env> {
  private async project(){
   if(maintenanceOffline(this.env))return;
   const row=this.ctx.storage.sql.exec<{data:string}>("SELECT data FROM outbox WHERE id=1").toArray()[0];if(!row)return;
-  const stored=JSON.parse(row.data),r=isRoomManifest(stored)?await this.codec.decode(stored,this.readNode):stored as Room,summary={simulation:r.simulation,eventId:r.eventId??null,id:r.id,seasonId:r.seasonId,ownerId:r.ownerId,coachId:r.coachId,format:r.format??'Arcade',teamCount:r.teamCount??2,teamSize:r.teamSize,questionCount:r.questionCount,coached:r.coached,status:r.status,memberCount:r.members.length,memberIds:r.members.map(m=>m.userId),members:r.members.map(m=>({userId:m.userId,displayName:m.displayName,team:m.team,ready:m.ready,captain:m.captain,scribe:m.scribe})),hasAppeals:r.submissions.some(s=>s.appealed),invitations:r.invitations};
+const stored=JSON.parse(row.data),r=isRoomManifest(stored)?await this.codec.decode(stored,this.readNode):stored as Room;
+  // A room whose season was deleted must not resurrect room/match/award rows:
+  // drop the projection instead of writing for a season that no longer exists.
+  const season=await this.env.DB.prepare("SELECT id FROM Records WHERE kind='season' AND id=? AND org_id=?").bind(r.seasonId,r.orgId).first();
+  if(!season){this.ctx.storage.sql.exec("DELETE FROM outbox WHERE id=1 AND data=?",row.data);return;}
+  const summary={simulation:r.simulation,eventId:r.eventId??null,id:r.id,seasonId:r.seasonId,ownerId:r.ownerId,coachId:r.coachId,format:r.format??'Arcade',teamCount:r.teamCount??2,teamSize:r.teamSize,questionCount:r.questionCount,coached:r.coached,status:r.status,memberCount:r.members.length,memberIds:r.members.map(m=>m.userId),members:r.members.map(m=>({userId:m.userId,displayName:m.displayName,team:m.team,ready:m.ready,captain:m.captain,scribe:m.scribe})),hasAppeals:r.submissions.some(s=>s.appealed),invitations:r.invitations};
   const projection={...r,messages:[],drafts:{},applied:{}};
   const upsert=(kind:string,data:unknown)=>this.env.DB.prepare("INSERT INTO Records(kind,id,org_id,season_id,data,revision) VALUES(?,?,?,?,?,?) ON CONFLICT(kind,id,org_id) DO UPDATE SET data=excluded.data,revision=excluded.revision WHERE excluded.revision>Records.revision").bind(kind,r.id,r.orgId,r.seasonId,JSON.stringify(data),r.revision);
   const writes=[upsert('room',summary),...(r.format==='Pbe'?roomExposureStatements(this.env.DB,r):[])];
@@ -113,6 +118,7 @@ export class PracticeRoom extends DurableObject<Env> {
   if(r.status==="Lobby"){r.status="Abandoned";r.phaseEndsAt=null;r.revision++;await this.save(r);await this.arm(r);this.broadcast();await this.projectSafely();}
   return json({abandoned:r.status==="Abandoned",status:r.status});
  }
+ private closeUserSockets(userId:string){if(!userId)return;for(const socket of this.ctx.getWebSockets()){try{if((socket.deserializeAttachment() as {userId?:string})?.userId===userId)socket.close(1008,"Room access ended");}catch{}}}
  async fetch(request:Request):Promise<Response>{
   // Internal storage wipe issued by season deletion via this object's stub.
   // External routing never produces a bare /wipe path, so this is reachable
@@ -192,7 +198,7 @@ export class PracticeRoom extends DurableObject<Env> {
      }else if(match[3]===""&&request.method==="GET"){
       if(!participant(r,actor)&&!canCoach(r,actor))throw new HttpError(403,"Room access denied.");if(advance(r,now,this.pending>0))r.revision++;
      }else throw new HttpError(404,"Room route not found.");
-     if(r.revision!==previousRevision){await this.save(r);await this.arm(r);this.broadcast();}
+     if(r.revision!==previousRevision){await this.save(r);await this.arm(r);if(isCommand&&(String(input?.action)==="remove"||String(input?.action)==="leave"))this.closeUserSockets(String(input?.action)==="remove"?String(input?.targetUserId??""):actor.userId);this.broadcast();}
      // SQL projection is an outbox; failure cannot undo or retime a committed final answer.
      if(r.revision!==previousRevision){if(r.format==='Pbe')await this.projectSafely();else this.ctx.waitUntil(this.projectSafely());}
      return json(participant(r,actor)||canCoach(r,actor)?await this.publicView(r,actor,now,cleanup):{left:true});
@@ -214,7 +220,15 @@ export class PracticeRoom extends DurableObject<Env> {
   if(maintenanceOffline(this.env)){socket.close(1001,"Offline maintenance");return;}
   const ingress=Date.now();
   if(typeof message!=="string"||message.length>1024){socket.close(1008,"Invalid message");return;}
-  const stored=socket.deserializeAttachment() as {userId:string;credentialVersion:string};const user=await this.env.DB.prepare("SELECT credential_version,active FROM Users WHERE id=?").bind(stored.userId).first<{credential_version:string;active:number}>();if(!user||!user.active||user.credential_version!==stored.credentialVersion){socket.close(1008,"Sign in again");return;}
+  const stored=socket.deserializeAttachment() as {userId:string;credentialVersion:string};const user=await this.env.DB.prepare("SELECT credential_version,active,kind,role FROM Users WHERE id=?").bind(stored.userId).first<{credential_version:string;active:number;kind:Actor["kind"];role:Actor["role"]}>();if(!user||!user.active||user.credential_version!==stored.credentialVersion){socket.close(1008,"Sign in again");return;}
+  // Membership was checked once at socket acceptance; re-check it on every
+  // message so a removed member's stream ends instead of lingering. Fail
+  // closed: a room that no longer loads — or a load that throws — ends the
+  // socket instead of serving the message unchecked.
+  let room:Room|null=null;
+  try{room=await this.load();}catch{room=null;}
+  if(!room){socket.close(1008,"Room access ended");return;}
+  const probe={userId:stored.userId,kind:user.kind,role:user.role} as Actor;if(!participant(room,probe)&&!canCoach(room,probe)){socket.close(1008,"Room access ended");return;}
   let input:{type?:string;id?:string;nonce?:string};try{input=JSON.parse(message);}catch{socket.close(1008,"Invalid JSON");return;}
   const state=socket.deserializeAttachment() as {userId:string;credentialVersion:string;probe?:{nonce:string;at:number};samples?:number[]};
   if(input.type==="Ping")socket.send(JSON.stringify({type:"Pong",id:input.id,serverNow:new Date().toISOString()}));

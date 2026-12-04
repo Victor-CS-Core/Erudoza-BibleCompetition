@@ -268,7 +268,7 @@ test('real chapter actions and cooperation stay scoped, private and recoverable 
   const continuation = page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/progress/me/chapters/continue'));
   await returnToProgress.click();
   await continuation;
-  await withIdentityNavigation(() => page.getByRole('link', { name: 'Honors', exact: true }).click(), true);
+  await withIdentityNavigation(() => page.getByRole('link', { name: 'View Achievement patches and requirements', exact: true }).click(), true);
   await expect(page).toHaveURL(`/student/honors?seasonId=${fixture.seasonId}`);
   await expect(page.getByRole('heading', { name: 'PBE chapter stamps' })).toBeVisible();
   await page.waitForTimeout(250);
@@ -285,7 +285,7 @@ test('real chapter actions and cooperation stay scoped, private and recoverable 
   await expect(page.getByRole('heading', { name: 'PBE chapter stamps' })).toBeVisible();
   await expect(page.getByText('Synthetic dated browser stamp', { exact: true })).toBeVisible();
   await expect(page.getByText('Earned for an earlier assigned scope.', { exact: true })).toBeVisible();
-  await expect(page.getByText(/Earned Honors preserve their qualifying evidence and date/)).toBeVisible();
+  await expect(page.getByText(/Earned Achievement patches preserve their qualifying evidence and date/)).toBeVisible();
   await capture(page, info, 'student-honors-history');
 
   await admin.close();

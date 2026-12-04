@@ -63,6 +63,8 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         const s = await store.require<Season>('season', seasonMatch[1], orgId);
         if (!seasonMatch[2])
             return json(await mapSeason(ctx, s.value));
+        if (ctx.actor.kind !== 'Student')
+            admin(ctx.actor);
         const list = await store.list<Assignment>('assignment', orgId, { seasonId: s.value.id, ...(ctx.actor.kind === 'Student' ? { ownerId: ctx.actor.userId } : {}) });
         const usersById = new Map((await students(ctx)).map(u => [u.userId, u]));
         const memberships = new Map((await store.list<Membership>('membership', orgId, { seasonId: s.value.id })).map(m => [m.studentUserId ?? m.userId, m]));
@@ -172,13 +174,20 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         // then wipe after the D1 delete succeeds. A failed revision guard
         // therefore never orphans object storage, and a failed wipe never
         // blocks the season delete — wipeSeasonObjects logs and swallows.
+        // The wipe-pending tombstone rides the same batch as its LAST
+        // statement (after the season sweep above, so the sweep cannot remove
+        // it) and is cleared below only when every wipe succeeds; otherwise
+        // the scheduled handler keeps draining it (see practice/wipe.ts).
         const roomIds = await listSeasonRoomIds(ctx.env, orgId, seasonId);
         await atomic(ctx, 'season.delete', [
             ctx.env.DB.prepare('DELETE FROM PracticeRoomComponents WHERE org_id=? AND season_id=?').bind(orgId, seasonId),
             ctx.env.DB.prepare('DELETE FROM Records WHERE org_id=? AND season_id=?').bind(orgId, seasonId),
             deletion(ctx, 'season', seasonId),
+            store.insertion('season-wipe-pending', seasonId, orgId, { orgId, seasonId, roomIds }, { seasonId }),
         ], [guard]);
-        await wipeSeasonObjects(ctx.env, orgId, seasonId, roomIds);
+        const tally = await wipeSeasonObjects(ctx.env, orgId, seasonId, roomIds);
+        if (tally.failed === 0)
+            await store.remove('season-wipe-pending', seasonId, orgId);
         return noContent();
     }
     const updateSeason = () => store.update('season', seasonId, orgId, s, saved.revision);

@@ -115,7 +115,7 @@ test('daily training persists full and partial recaps, unique day credit, Honors
     await page.screenshot({ path: info.outputPath(`training-recap-${width}.png`), fullPage: true });
   }
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.getByRole('link', { name: 'View Honors', exact: true }).click();
+  await page.getByRole('link', { name: 'View Achievement patches', exact: true }).click();
   const honors = await json<BadgeProgress[]>(page.request, `/api/v1/progress/me/honors?seasonId=${season.id}`);
   expect(honors.length).toBeGreaterThan(0);
   const mastery = await json<{ honors: { title: string }[] }>(page.request, '/api/v1/profile/me');

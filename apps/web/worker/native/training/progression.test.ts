@@ -162,7 +162,7 @@ it('credits the session-start date when the qualifying attempts land after midni
             await app.db.prepare("DELETE FROM Records WHERE kind IN ('training-day','training-quest') AND id=?").bind(`${TEST_ORG}:${TEST_USER}:${date}`).run();
         for (const weekStart of ['2026-09-07', '2026-09-14'])
             await app.db.prepare("DELETE FROM Records WHERE kind='training-week' AND id=?").bind(`${TEST_ORG}:${TEST_USER}:${weekStart}`).run();
-        await app.db.prepare("UPDATE Records SET data=json_set(data,'$.timeZone','America/New_York','$.pending',null) WHERE kind='training-preferences'").run();
+        await app.db.prepare("UPDATE Records SET data=json_set(data,'$.timeZone','America/New_York','$.pending',null,'$.lastEventAtUtc','2026-09-14T03:55:00.000Z') WHERE kind='training-preferences'").run();
         const response = await call('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Practice', training: { clientStartId: 'sunday', timeZone: 'America/New_York', step: 'Practice' } });
         const { id } = await response!.json() as {
             id: string;

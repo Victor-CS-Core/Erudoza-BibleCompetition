@@ -20,7 +20,7 @@ import { builtInContentSql, scopeEntriesSql } from '../application/library-acces
 import { applyMastery, BLANK_SHUFFLE_LIMIT, chooseActivity, eligibleActivities, evaluateAnswer, generateActivity, isScoredMasteryVersion, MASTERY_VERSION, nextReview, normalizeDifficulty, scoredSkill, shuffleRandom, toCardDto } from './engine';
 import type { GeneratedActivity, MasteryScores, RuleProfile, StudyMode } from './engine';
 
-export interface Card extends GeneratedActivity { id: string; sequence: number; createdAtUtc: string; source: Source; answerSource: Source; blankShuffles?: number }
+export interface Card extends GeneratedActivity { id: string; sequence: number; createdAtUtc: string; source: Source; answerSource: Source; blankShuffles?: number; assistedAtMs?: number | null }
 /** The one spelling second chance on a graded Fill in the Blank card:
  * the learner retyped only the blanks the grader flagged as spelling
  * slips. Stored on the attempt, apart from the first grading — the first
@@ -31,7 +31,7 @@ export interface Attempt { clientHintsUsed?: boolean; answerPayload?: MissingWor
 export interface Session { readerAssistedCardIds?: string[]; deckOrder?: string[]; memoryChallenge?: 'Warmup' | 'Advanced'; memoryChallengeRequest?: 'Warmup' | 'Advanced'; generatorVersion?: string; evidenceProfile?: import('./engine').MemoryEvidenceProfile; /** Passage-scoped start (from a passage CTA): the resolved knowledge-unit
    * set this session may draw cards from, plus the original request so a
    * replayed client start ID with a different scope is rejected. */
-  passageScope?: { knowledgeUnitIds: string[] }; passageScopeRequest?: { assignmentId: string } | { knowledgeUnitId: string }; id: string; studentUserId: string; seasonId: string; status: string; mode: StudyMode; difficulty: string; targetCardCount: number; ruleProfile: RuleProfile & { showReference: boolean }; cards: Card[]; attempts: Attempt[]; createdAtUtc: string; completedAtUtc?: string; training?: SessionTraining; recap?: SessionRecap }
+  passageScope?: { knowledgeUnitIds: string[] }; passageScopeRequest?: { assignmentId: string } | { knowledgeUnitId: string }; assistedAtMs?: number | null; id: string; studentUserId: string; seasonId: string; status: string; mode: StudyMode; difficulty: string; targetCardCount: number; ruleProfile: RuleProfile & { showReference: boolean }; cards: Card[]; attempts: Attempt[]; createdAtUtc: string; completedAtUtc?: string; training?: SessionTraining; recap?: SessionRecap }
 export interface Mastery extends MasteryScores { id: string; studentUserId: string; seasonId: string; sourceUnitId: string; knowledgeUnitId: string; algorithmVersion: string; reviewDueAt: string; lastSeenAt: string; lastAttemptId?: string; streak: number }
 type Submission = import('../../../src/api/types').SubmitAttemptBody;
 function validateSubmission(input: Submission) {
@@ -229,7 +229,7 @@ async function start(ctx: RequestContext, input: { seasonId: string; mode?: Stud
       if (!due.length) fail('There are no passages due for review.');
       targetCardCount = Math.min(8, due.length);
     }
-    const session: Session = { id: id(), studentUserId: ctx.actor.userId, seasonId, status: 'Created', mode, difficulty: member?.value.difficulty ?? 'Standard', targetCardCount, ruleProfile: { ...defaultRules }, cards: [], attempts: [], createdAtUtc: trainingNow(), ...(scopeRequest ? { passageScope: { knowledgeUnitIds: [...new Set(cardSources.map(knowledgeId))] }, passageScopeRequest: scopeRequest } : {}) };
+    const session: Session = { id: id(), studentUserId: ctx.actor.userId, seasonId, status: 'Created', mode, difficulty: member?.value.difficulty ?? 'Standard', targetCardCount, ruleProfile: { ...defaultRules }, cards: [], attempts: [], createdAtUtc: trainingNow(), assistedAtMs: null, ...(scopeRequest ? { passageScope: { knowledgeUnitIds: [...new Set(cardSources.map(knowledgeId))] }, passageScopeRequest: scopeRequest } : {}) };
     const season=await ctx.store.require<Season>('season',seasonId,ctx.orgId);
     if(input.memoryChallenge!==undefined&&season.value.pbeEnabled!==true)fail('Memory study aids are not enabled for this season.');
     if(input.memoryChallenge==='Advanced'&&session.difficulty!=='Advanced')fail('Your coach must set Advanced difficulty before this challenge.');
@@ -290,7 +290,7 @@ async function next(ctx: RequestContext, sessionId: string) {
     const activity = chooseActivity(eligibleActivities(request), request.usedActivityTypes, sequence);
     if (!activity) return fail('No practice activity is available for these passages right now.');
     const generated = generateActivity(activity, request);
-    const card: Card = { ...generated, id: id(), sequence, createdAtUtc: trainingNow(), source: { ...source }, answerSource: { ...(generated.answerSourceUnitId ? nextSource! : source) } };
+    const card: Card = { ...generated, id: id(), sequence, createdAtUtc: trainingNow(), assistedAtMs: session.assistedAtMs ?? null, source: { ...source }, answerSource: { ...(generated.answerSourceUnitId ? nextSource! : source) } };
     session.cards.push(card); session.status = 'Active';
     await atomic(ctx, 'study.card.create', [ctx.store.update('session', sessionId, ctx.orgId, session, stored.revision)], [{ kind: 'session', id: sessionId, revision: stored.revision }, ...selectedGuards(scope.guards, [source.id, card.answerSource.id, ...(alternate ? [alternate.id] : [])])]);
     return json(cardDto(session, card));
@@ -476,18 +476,17 @@ async function submit(ctx: RequestContext, sessionId: string, input: Submission)
     if (typeof input.submittedAnswer === 'string' && input.submittedAnswer.length > 100000) fail('An answer up to 100000 characters is required.');
     const card = session.cards.find(c => c.id === input.challengeCardId);
     if (!card) return fail('Challenge card does not belong to this session.');
+    // Server-observed assistance (scripture reader stamps on the session, the
+    // card, or the session's per-card reader list) overrides the client's
+    // self-attested flag, mirroring the PBE stamp.
+    const effectiveHintsUsed = input.hintsUsed || card.assistedAtMs != null || session.assistedAtMs != null || (session.readerAssistedCardIds?.includes(card.id) ?? false);
     const answerPayload = input.missingWordAnswers ? structuredAnswer(card,input.missingWordAnswers) : undefined;
     const submittedAnswer = answerPayload ? answerPayload.answers.map(answer=>answer.text).join(' ') : input.submittedAnswer!;
     const answered = session.attempts.find(a => a.cardId === input.challengeCardId);
     if (answered) return json(replay(answered));
     if (['Completed', 'Abandoned'].includes(session.status)) fail('The study session is already complete.');
     requiredString(input.clientSubmissionId, 'Submission ID', 200);
-    if (session.mode === 'Simulation' && input.hintsUsed) fail('Hints are not permitted in simulation.');
-    // Assistance truth is server-stamped, not client-claimed: if the
-    // assigned-scripture endpoint was read while this card was the active
-    // unanswered card, the attempt counts as assisted (mirrors the PBE
-    // source aid's assistedAtMs) even when the client reports no hints.
-    const hintsUsed = input.hintsUsed || (session.readerAssistedCardIds?.includes(card.id) ?? false);
+    if (session.mode === 'Simulation' && effectiveHintsUsed) fail('Hints are not permitted in simulation.');
     validateCardSnapshot(session, card);
     const scope = await sessionScope(ctx, session, true); cardInScope(card, scope.sources);
     const evaluation = answerPayload ? { isCorrect: answerPayload.results.every(result => result.isCorrect), score: answerPayload.score, evaluationCode: answerPayload.evaluationCode } : evaluateAnswer(submittedAnswer, card.answerKey.canonicalAnswer, card.activityType, card.answerMode), now = trainingNow();
@@ -515,7 +514,7 @@ async function submit(ctx: RequestContext, sessionId: string, input: Submission)
         priorStreak = evidence.isCorrect ? priorStreak + 1 : 0;
       }
     }
-    const scores = applyMastery(priorScores, { isCorrect: evaluation.isCorrect, score: evaluation.score }, hintsUsed, card.activityType, card.answerMode, card.payload.difficulty, card.payload.evidenceProfile);
+    const scores = applyMastery(priorScores, { isCorrect: evaluation.isCorrect, score: evaluation.score }, effectiveHintsUsed, card.activityType, card.answerMode, card.payload.difficulty, card.payload.evidenceProfile);
     const streak = evaluation.isCorrect ? priorStreak + 1 : 0;
     const mastery: Mastery = { ...scores, id: masteryId, studentUserId: session.studentUserId, seasonId: session.seasonId, sourceUnitId: card.answerSource.id, knowledgeUnitId: card.knowledgeUnitId, algorithmVersion: MASTERY_VERSION, reviewDueAt: nextReview(now, evaluation.score, streak), lastSeenAt: now, streak };
     const attemptId = id(); mastery.lastAttemptId = attemptId;
@@ -528,7 +527,7 @@ async function submit(ctx: RequestContext, sessionId: string, input: Submission)
       const eligible = answerPayload.results.filter(r => !r.isCorrect && r.spelling).map(r => r.index);
       if (eligible.length) result.spellingEligible = eligible;
     }
-    const attempt: Attempt = { ...(answerPayload?{answerPayload}:{}), id: attemptId, sessionId, cardId: card.id, studentUserId: session.studentUserId, seasonId: session.seasonId, sourceUnitId: card.answerSource.id, knowledgeUnitId: card.knowledgeUnitId, clientSubmissionId: input.clientSubmissionId, submittedAnswer, responseTimeMs: input.responseTimeMs, clientHintsUsed: input.hintsUsed, hintsUsed, isCorrect: evaluation.isCorrect, score: evaluation.score, evaluationResult: evaluation.evaluationCode, activityType: card.activityType, at: now, result, previousAttemptId: previous?.value.lastAttemptId, before: { ...priorScores }, after: { ...scores } };
+    const attempt: Attempt = { ...(answerPayload?{answerPayload}:{}), id: attemptId, sessionId, cardId: card.id, studentUserId: session.studentUserId, seasonId: session.seasonId, sourceUnitId: card.answerSource.id, knowledgeUnitId: card.knowledgeUnitId, clientSubmissionId: input.clientSubmissionId, submittedAnswer, responseTimeMs: input.responseTimeMs, clientHintsUsed: input.hintsUsed, hintsUsed: effectiveHintsUsed, isCorrect: evaluation.isCorrect, score: evaluation.score, evaluationResult: evaluation.evaluationCode, activityType: card.activityType, at: now, result, previousAttemptId: previous?.value.lastAttemptId, before: { ...priorScores }, after: { ...scores } };
     session.attempts.push(attempt); session.status = 'Active';
     const recordScope = { seasonId: session.seasonId, ownerId: session.studentUserId };
     const xpBefore = session.training?.xpEarned ?? 0;
@@ -597,12 +596,17 @@ export async function handleStudy(ctx: RequestContext): Promise<Response | null>
   const match = path.match(/^\/api\/v1\/study\/sessions\/([^/]+)(?:\/(next|attempts|complete|source|break|shuffle|reblank|spelling-fix))?$/);
   if (!match) return null;
   const sessionId = match[1], action = match[2];
-  if((!action||action==='next')&&method==='GET'||['attempts','complete','source','break'].includes(action)&&method==='POST'){const response=await pbeSessionAction(ctx,sessionId,action,method==='POST'&&action!=='complete'?await body(request.clone() as Request):undefined);if(response)return response;}
+  // Parse the action body once through the capped body() reader (1 MiB) and
+  // share the parsed value between the PBE diversion and the Memory submit —
+  // never request.clone().json(), which buffered the body with no byte cap.
+  // ('break' is not shared: the PBE diversion parses it separately below.)
+  const actionInput = method === 'POST' && (action === 'attempts' || action === 'source') ? await body(request) : undefined;
+  if((!action||action==='next')&&method==='GET'||['attempts','complete','source','break'].includes(action)&&method==='POST'){const response=await pbeSessionAction(ctx,sessionId,action,action==='break'?await body(request):actionInput);if(response)return response;}
   if (action === 'next' && method === 'GET') return next(ctx, sessionId);
   if (action === 'shuffle' && method === 'POST') return shufflePracticeDeck(ctx, sessionId);
   if (action === 'reblank' && method === 'POST') return reblankCard(ctx, sessionId, await body<{ challengeCardId?: unknown }>(request));
   if (action === 'spelling-fix' && method === 'POST') return spellingFix(ctx, sessionId, await body(request));
-  if (action === 'attempts' && method === 'POST') return submit(ctx, sessionId, await body(request));
+  if (action === 'attempts' && method === 'POST') return submit(ctx, sessionId, actionInput as Submission);
   if (action === 'complete' && method === 'POST') return retry(async () => {
     const stored = await loadSession(ctx, sessionId), session = stored.value;
     if (!session.attempts.length) fail('A session cannot be completed without a persisted attempt.');

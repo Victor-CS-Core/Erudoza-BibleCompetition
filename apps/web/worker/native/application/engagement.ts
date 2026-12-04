@@ -209,7 +209,14 @@ export async function studentSessionHistory(ctx: RequestContext, studentId: stri
   return { sessions: page, nextBefore: filtered.length > lim ? page.at(-1)?.completedAtUtc ?? null : null };
 }
 
-const csvCell = (v: string | number | null | undefined) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+export const csvCell = (v: string | number | null | undefined) => {
+  let s = String(v ?? '');
+  // Formula-injection hardening: a cell starting with =, +, -, @ or a tab is
+  // prefixed with an apostrophe so spreadsheet apps treat it as text, never a
+  // formula (defense in depth — today's columns carry no free text).
+  if (/^[=+\-@\t]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
+};
 
 /** Coach/admin-only CSV export of a student's full gamification history. No writes. */
 export async function studentExportCsv(ctx: RequestContext, studentId: string): Promise<string> {

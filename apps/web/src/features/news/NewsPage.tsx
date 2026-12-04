@@ -18,7 +18,11 @@ function readTimeLabel(readMinutes?: number | null) {
 
 /** Internal app paths use client routing; external URLs open a new tab. */
 export function NewsDeepLink({ href, className, title, children }: { href: string; className?: string; title?: string; children: ReactNode }) {
-  if (href.startsWith("/")) return <Link to={href} className={className} title={title}>{children}</Link>;
+  // Only a true internal path (a single leading slash) uses client routing. A
+  // protocol-relative href (//host/... or /\host/...) falls through to the
+  // external branch, so an already-stored article can never render it as a
+  // disguised in-app link that navigates off-origin in the same tab.
+  if (/^\/(?![/\\])/.test(href)) return <Link to={href} className={className} title={title}>{children}</Link>;
   return <a href={href} target="_blank" rel="noreferrer" className={className} title={title}>{children}</a>;
 }
 

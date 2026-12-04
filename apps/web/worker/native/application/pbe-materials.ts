@@ -36,6 +36,7 @@ export interface PbeMaterialProposal {
   origin: 'watcher' | 'manual';
   proposedBy: string;        // user id, or 'nad-watcher'
   proposedAtUtc: string;
+  lastEditedBy?: string;     // user id of whoever last replaced the draft payload via updateProposal
   material: {                // draft payload (no id/status/version)
     yearLabel: string;
     books: { bookKey: string; bookName: string; chapters: number[] }[];
@@ -302,7 +303,7 @@ async function updateProposal(ctx: RequestContext, proposalId: string): Promise<
   if (!stored || stored.value.status !== 'draft') throw new HttpError(404, 'Only draft proposals can be updated.');
   const input = await body<{ yearLabel?: unknown; material?: unknown }>(ctx.request);
   const draft = validateDraftPayload(input, false);
-  const updated: PbeMaterialProposal = { ...stored.value, yearLabel: draft.yearLabel, material: draft };
+  const updated: PbeMaterialProposal = { ...stored.value, yearLabel: draft.yearLabel, material: draft, lastEditedBy: ctx.actor.userId };
   const result = await ctx.env.DB.prepare("UPDATE Records SET data=?,revision=revision+1 WHERE kind='pbe-material-proposal' AND id=? AND org_id=? AND revision=? AND json_extract(data,'$.status')='draft'")
     .bind(JSON.stringify(updated), proposalId, LIBRARY_ORG, stored.revision).run();
   if (result.meta.changes !== 1) throw new HttpError(409, 'The record changed. Refresh and retry.');
@@ -322,8 +323,8 @@ async function reviewProposal(ctx: RequestContext, proposalId: string): Promise<
   if (!stored) throw new HttpError(404, 'Proposal was not found.');
   const proposal = stored.value;
   if (proposal.status !== 'draft') throw new HttpError(400, 'Only draft proposals can be reviewed.');
-  if (proposal.proposedBy === ctx.actor.userId)
-    throw new HttpError(403, 'The proposer cannot review their own proposal; review requires a different approver.');
+  if (proposal.proposedBy === ctx.actor.userId || proposal.lastEditedBy === ctx.actor.userId)
+    throw new HttpError(403, 'Whoever proposed or last edited a proposal cannot review it; review requires a different approver.');
   const input = await body<{ decision?: unknown; note?: unknown }>(ctx.request);
   if (input.decision !== 'approved' && input.decision !== 'rejected') return fail("Choose 'approved' or 'rejected'.");
   const note = typeof input.note === 'string' && input.note.trim() ? input.note.trim().slice(0, 2000) : undefined;
@@ -500,6 +501,10 @@ async function runWatchCore(ctx: RequestContext): Promise<WatcherResult> {
   const searchItems = await fetchNadJson(`${NAD_ORIGIN}/wp-json/wp/v2/search?search=PBE&per_page=20`) as WpSearchItem[];
   for (const item of searchItems) {
     if (!item.url) continue;
+    // Only NAD-origin results may be drafted under the 'nadpbe.org' label —
+    // the same prefix discipline the media loop applies to source_url. An
+    // off-origin item.url is skipped, never stored verbatim.
+    if (!item.url.startsWith(`${NAD_ORIGIN}/`)) continue;
     if (articleSources.has(item.url)) continue;
     if (retiredSources.has(item.url)) continue;
     const title = stripTags(item.title) || item.url;
@@ -639,6 +644,10 @@ function validateLinkedMaterials(value: unknown): PbeNewsLinkedMaterial[] {
     const e = entry as { label?: unknown; href?: unknown; hint?: unknown };
     const label = requiredString(e.label, `Linked material ${i + 1} label`, 120);
     const href = requiredString(e.href, `Linked material ${i + 1} link`, 500).trim();
+    // A protocol-relative href (//host/... or /\host/...) is not an internal
+    // path: reject it here so it can never be stored and later rendered as a
+    // disguised in-app link that navigates off-origin.
+    if (/^[/\\]{2}/.test(href)) return fail(`Linked material ${i + 1} link must be a valid internal path or http(s) URL.`);
     if (href.startsWith('/')) {
       if (href.length < 2) return fail(`Linked material ${i + 1} link must be a valid internal path or http(s) URL.`);
     } else {
@@ -716,6 +725,9 @@ async function createArticle(ctx: RequestContext): Promise<PbeNewsArticle> {
 async function updateArticle(ctx: RequestContext, articleId: string): Promise<PbeNewsArticle> {
   const stored = await getLib<PbeNewsArticle>(ctx, 'pbe-news-article', articleId);
   if (!stored) throw new HttpError(404, 'Article was not found.');
+  // Editing live content is a publish decision: only the Owner may change a
+  // published article in place. Content Managers edit drafts (module rule above).
+  if (stored.value.status === 'published') ownerOnly(ctx.actor, 'edit published news articles');
   const input = await body<{
     title?: unknown; summary?: unknown; sections?: unknown;
     articleType?: unknown; keyPoints?: unknown; linkedMaterials?: unknown; readMinutes?: unknown;
@@ -732,6 +744,17 @@ async function setPublishState(ctx: RequestContext, articleId: string, publish: 
   ownerOnly(ctx.actor, publish ? 'publish news articles' : 'unpublish news articles');
   const stored = await getLib<PbeNewsArticle>(ctx, 'pbe-news-article', articleId);
   if (!stored) throw new HttpError(404, 'Article was not found.');
+  if (publish) {
+    // Re-validate the stored payload at the publish boundary: watcher-drafted
+    // rows bypass validateArticlePayload, so a stored field that fails
+    // validation today must not go live under the article's source label.
+    const a = backfillArticle(stored.value);
+    validateArticlePayload({
+      title: a.title, summary: a.summary, sections: a.sections,
+      articleType: a.articleType, keyPoints: a.keyPoints, linkedMaterials: a.linkedMaterials,
+      readMinutes: a.readMinutes, sourceUrl: a.sourceUrl, sourceLabel: a.sourceLabel,
+    });
+  }
   const now = new Date().toISOString();
   const updated: PbeNewsArticle = {
     ...backfillArticle(stored.value),
@@ -845,28 +868,144 @@ export interface ExtractedNewsDraft {
   sourceLabel: string;
 }
 
+/* ---------------- extract URL policy (extract path only) ---------------- */
+
+/** True when a URL hostname is a non-public literal: loopback, link-local,
+ * RFC1918, ULA, "this host", or the synthetic `localhost` name. DNS names are
+ * not resolved here — this rejects literal addresses and known synonyms only. */
+function ipv4IsNonPublic(dotted: string): boolean {
+  const [a, b] = dotted.split('.').map(Number);
+  if (a === 127) return true;                        // loopback 127.0.0.0/8
+  if (a === 10) return true;                         // RFC1918
+  if (a === 172 && b >= 16 && b <= 31) return true;  // RFC1918
+  if (a === 192 && b === 168) return true;           // RFC1918
+  if (a === 169 && b === 254) return true;           // link-local
+  if (a === 0) return true;                          // 0.0.0.0/8 "this host"
+  return false;
+}
+
+function parseIpv4Literal(host: string): string | null {
+  // Single-number forms (decimal/hex), e.g. 2130706433 or 0x7f000001. (The URL
+  // parser normally canonicalizes these to dotted form first; this is a
+  // belt-and-braces check for runtimes that do not.)
+  if (/^\d+$/.test(host) || /^0x[0-9a-f]+$/i.test(host)) {
+    const n = Number(host);
+    if (!Number.isSafeInteger(n) || n < 0 || n > 0xffffffff) return null;
+    return [24, 16, 8, 0].map(s => String((n >>> s) & 0xff)).join('.');
+  }
+  const parts = host.split('.');
+  if (parts.length !== 4) return null;
+  const nums: number[] = [];
+  for (const part of parts) {
+    let n: number;
+    if (/^0x[0-9a-f]+$/i.test(part)) n = parseInt(part, 16);
+    else if (/^0[0-7]+$/.test(part) && part.length > 1) n = parseInt(part, 8);
+    else if (/^\d+$/.test(part)) n = Number(part);
+    else return null;
+    if (n > 255) return null;
+    nums.push(n);
+  }
+  return nums.join('.');
+}
+
+function isNonPublicHostLiteral(hostname: string): boolean {
+  let host = hostname.toLowerCase();
+  if (host.startsWith('[') && host.endsWith(']')) host = host.slice(1, -1); // IPv6 literal brackets
+  if (host.endsWith('.')) host = host.slice(0, -1); // fully-qualified root dot: localhost. is localhost
+  if (host === 'localhost' || host.endsWith('.localhost')) return true;
+  if (host.includes(':')) {
+    if (host === '::1' || host === '::') return true;
+    if (/^f[cd][0-9a-f]{2}:/.test(host)) return true;   // ULA fc00::/7
+    if (/^fe[89ab][0-9a-f]:/.test(host)) return true;   // link-local fe80::/10
+    const mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(host);
+    if (mapped) return ipv4IsNonPublic(mapped[1]);
+    // WHATWG URL canonicalizes [::ffff:127.0.0.1] to the hex form
+    // ::ffff:7f00:1, which the dotted pattern above can never see. Decode the
+    // trailing two hex groups of ::ffff:H:H (IPv4-mapped) and ::H:H
+    // (IPv4-compatible) back to dotted IPv4 and classify that instead.
+    const hexEmbedded = /^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(host);
+    if (hexEmbedded) {
+      const hi = parseInt(hexEmbedded[1], 16), lo = parseInt(hexEmbedded[2], 16);
+      return ipv4IsNonPublic(`${hi >> 8}.${hi & 0xff}.${lo >> 8}.${lo & 0xff}`);
+    }
+    return false; // other IPv6 literals are public unicast by form
+  }
+  const v4 = parseIpv4Literal(host);
+  return v4 !== null && ipv4IsNonPublic(v4);
+}
+
+/** Extract-only URL policy: like httpUrl, but additionally rejects embedded
+ * credentials and non-public host literals. The shared httpUrl (article
+ * sourceUrl, material proposals) is deliberately NOT changed. */
+function httpUrlForExtract(value: unknown, name: string): string {
+  if (typeof value !== 'string' || !value.trim()) return fail(`${name} is required.`);
+  let parsed: URL;
+  try { parsed = new URL(value.trim()); } catch { return fail(`${name} must be a valid URL.`); }
+  if (!['http:', 'https:'].includes(parsed.protocol)) return fail(`${name} must be an http(s) URL.`);
+  if (parsed.username || parsed.password) return fail(`${name} must not include credentials.`);
+  if (isNonPublicHostLiteral(parsed.hostname)) return fail(`${name} must point to a public web address.`);
+  return parsed.toString();
+}
+
+/** Reads a fetch response body as text, stopping at `cap` bytes: the stream is
+ * cancelled as soon as the cap is exceeded, so an oversized or slow-drip body is
+ * never fully buffered (the capped-reader pattern of types.ts body()). */
+async function readBodyCapped(res: Response, cap: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > cap) { await reader.cancel(); break; }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(chunks.reduce((n, c) => n + c.byteLength, 0));
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(bytes);
+}
+
 async function extractArticleDraft(ctx: RequestContext): Promise<ExtractedNewsDraft> {
   const input = await body<{ url?: unknown }>(ctx.request);
-  const url = httpUrl(input.url, 'URL', true)!;
+  let url = httpUrlForExtract(input.url, 'URL');
   let res: Response;
+  let html = '';
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), EXTRACT_TIMEOUT_MS);
   try {
-    res = await fetch(url, {
-      signal: controller.signal, redirect: 'follow',
-      headers: { 'Accept': 'text/html', 'User-Agent': 'ErudozaPbeNewsroom/1.0 (+https://erudoza.com)' },
-    });
-  } catch {
-    throw new HttpError(422, `The article could not be fetched (${url}). Check the link and try again.`);
+    // Redirects are followed manually (max 3 hops) so every hop is re-checked
+    // against the extract URL policy — a public page must not bounce the
+    // fetcher to a non-public address. The abort timer stays armed across hops
+    // and the body read, so the 8s budget covers the whole import.
+    let hops = 0;
+    for (;;) {
+      try {
+        res = await fetch(url, {
+          signal: controller.signal, redirect: 'manual',
+          headers: { 'Accept': 'text/html', 'User-Agent': 'ErudozaPbeNewsroom/1.0 (+https://erudoza.com)' },
+        });
+      } catch {
+        throw new HttpError(422, `The article could not be fetched (${url}). Check the link and try again.`);
+      }
+      const location = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+      if (!location) break;
+      if (++hops > 3) throw new HttpError(422, 'That link redirects too many times. Check the link and try again.');
+      let next: string;
+      try { next = new URL(location, url).toString(); } catch { throw new HttpError(422, `The article could not be fetched (${url}). Check the link and try again.`); }
+      url = httpUrlForExtract(next, 'URL');
+    }
+    if (!res.ok) throw new HttpError(422, `The article could not be fetched — the site returned status ${res.status}. Check the link and try again.`);
+    const contentType = res.headers.get('content-type') ?? '';
+    if (!/text\/html/i.test(contentType)) throw new HttpError(422, 'That link does not point to an article page — only HTML pages can be imported.');
+    // The capped reader stops consuming at the cap (see readBodyCapped).
+    try { html = await readBodyCapped(res, EXTRACT_MAX_BODY_BYTES); }
+    catch { throw new HttpError(422, 'The article page could not be read. Check the link and try again.'); }
   } finally {
     clearTimeout(timer);
   }
-  if (!res.ok) throw new HttpError(422, `The article could not be fetched — the site returned status ${res.status}. Check the link and try again.`);
-  const contentType = res.headers.get('content-type') ?? '';
-  if (!/text\/html/i.test(contentType)) throw new HttpError(422, 'That link does not point to an article page — only HTML pages can be imported.');
-  let html: string;
-  try { html = (await res.text()).slice(0, EXTRACT_MAX_BODY_BYTES); }
-  catch { throw new HttpError(422, 'The article page could not be read. Check the link and try again.'); }
 
   const title = cleanTitle(metaContent(html, 'og:title') || firstTitleText(html));
   const summary = truncateSummary(metaContent(html, 'og:description') || metaContent(html, 'description') || paragraphTexts(html)[0] || '');
