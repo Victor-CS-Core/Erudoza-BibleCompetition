@@ -12,7 +12,7 @@ import type { Assignment, Membership, Pack, Scope, Season } from './application/
 import { buildAssignmentNotification } from './application/notifications';
 import { leaderboard, seasonLeaderboard } from './training/social';
 import { studentDashboard } from './application/student-dashboard';
-import { engagementOverview, studentExportCsv, studentSessionHistory } from './application/engagement';
+import { coachInsights, engagementOverview, studentExportCsv, studentSessionHistory } from './application/engagement';
 import { buildRoomRecap } from './practice/room-history';
 import { listSeasonRoomIds, wipeSeasonObjects } from './practice/wipe';
 import { pbeMaterials } from './application/pbe-materials';
@@ -29,6 +29,10 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
     if (path === '/engagement' && method === 'GET') {
         admin(ctx.actor);
         return json(await engagementOverview(ctx));
+    }
+    if (path === '/coach-insights' && method === 'GET') {
+        admin(ctx.actor);
+        return json(await coachInsights(ctx));
     }
     // Leaderboard is visible to learners and coaches; the handler scopes
     // visibility itself (students see opt-in teammates only, coaches see all).

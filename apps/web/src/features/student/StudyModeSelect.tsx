@@ -197,11 +197,11 @@ export function StudyModeSelect() {
                 ))}
               </ul>
               {canStart ? (
-                <LinkButton to={modeHref(seasonId, cardFormat, card)} data-testid={card.ctaTestId}>
+                <LinkButton variant="secondary" to={modeHref(seasonId, cardFormat, card)} data-testid={card.ctaTestId}>
                   {card.ctaLabel}
                 </LinkButton>
               ) : (
-                <Button disabled data-testid={card.ctaTestId} title={blockedReason ?? undefined} aria-describedby={blockedReason ? `study-blocked-${card.track}` : undefined}>
+                <Button variant="secondary" disabled data-testid={card.ctaTestId} title={blockedReason ?? undefined} aria-describedby={blockedReason ? `study-blocked-${card.track}` : undefined}>
                   {card.ctaLabel}
                 </Button>
               )}

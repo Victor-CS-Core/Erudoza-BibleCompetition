@@ -512,6 +512,13 @@
 .progress-disclosure > summary::-webkit-details-marker { display: none; }
 .progress-disclosure > summary h2 { display: inline; }
 
+/* Task 2: the one demotion disclosure on HQ — everything that is not the
+   single primary action lives behind it. */
+.more-ways-disclosure > summary { cursor: pointer; list-style: none; }
+.more-ways-disclosure > summary::-webkit-details-marker { display: none; }
+.more-ways-disclosure > summary h2 { display: inline; }
+.more-ways-disclosure > *:not(summary) { margin-top: var(--er-space-4); }
+
 /* Option D mobile-first (student surfaces): compact section rhythm on
    phones, and the study session's primary actions riding the shared bottom
    dock. The dock variant of .student-study-actions keeps the exact in-flow

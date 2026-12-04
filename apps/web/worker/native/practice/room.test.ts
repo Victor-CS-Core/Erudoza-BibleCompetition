@@ -38,6 +38,43 @@ it.each(["Student","Admin"])("runs real durable room invitations, private WebSoc
  }finally{await app.runtime.dispose();}
 },30000);
 
+it("Task 2 Step 5 guard: MockFull-style halftime break -> disconnect -> resume keeps the break deadline and finishes the run", async () => {
+ // The Durable Object room (room.ts) delegates its play state to ./state and
+ // calls recover(r, newEpoch, now, "runtime-replacement") when a replacement
+ // runtime/connection takes over (room.ts load/alarm paths) — that recover()
+ // call is the disconnect -> resume path this guard exercises, at halftime.
+ const { makeRoom, join, applyCommand, advance, recover } = await import("./state");
+ type ActorT = import("../types").Actor;
+ const actor = (id: string): ActorT => ({ userId: id, organizationId: "org", organizationName: "Org", displayName: id, userName: id, email: null, kind: "Student", role: "Student", credentialVersion: "v1" } as ActorT);
+ const qid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+ const question = (n: number) => ({ schemaVersion: 2 as const, id: qid(n), version: 1, contentPackId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", sourceUnitId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", sourceUnitIds: ["bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"], sourceKind: "Scripture" as const, kind: "ExactWords" as const, prompt: "Quote", reference: "John 1:1", evidence: "answer", ordered: true, parts: [{ targetId: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", acceptedAnswers: ["answer"], points: 2 }] });
+ const questions = Array.from({ length: 91 }, (_, n) => question(n));
+ const r = makeRoom("r", actor("a"), { seasonId: "season", teamSize: 2, teamCount: 1, questionCount: 90, format: "Pbe", simulation: { version: 1 as const, preset: "FullEvent" as const, bookKeys: ["JHN"], chapters: [{ bookKey: "JHN", chapter: 1 }], includeScripture: true, includeIntroductions: true, timeMultiplier: 1 as const, halfTime: true, discussion: "InPerson" as const, audioPresenterId: "a" } }, "epoch-a", 1000);
+ join(r, actor("b"), 1); r.members.forEach(m => { m.ready = true; });
+ let now = 1000; let breaks = 0; let deadlineAtBreak: number | null = null;
+ const c = (action: string, extra = {}) => applyCommand(r, actor("a"), { commandId: crypto.randomUUID(), revision: r.revision, action, ...extra }, now, now, { questions });
+ c("start");
+ for (let i = 0; i < 90; i++) {
+  c("present", { questionId: qid(i), delivery: "TextFallback" }); now += 3000; advance(r, now);
+  c("submit", { questionId: qid(i), answers: ["answer"] }); now += 3000; advance(r, now); now += 10000; advance(r, now);
+  if (r.phase === "Break") {
+   breaks++;
+   expect(r.services).toHaveLength(45); // halftime arrives exactly after question 45
+   deadlineAtBreak = r.phaseEndsAt;
+   // Disconnect: the connection/runtime is replaced mid-break; room.ts
+   // recovers the room under the new epoch. The break must survive intact.
+   recover(r, "epoch-b", now + 1, "runtime-replacement");
+   expect(r.phase).toBe("Break");
+   expect(r.phaseEndsAt).toBe(deadlineAtBreak);
+   expect(r.services).toHaveLength(45);
+   now += 300000; advance(r, now); // break elapses; play resumes at question 46
+  }
+ }
+ expect(breaks).toBe(1);
+ expect(r.status).toBe("Completed");
+ expect(r.services).toHaveLength(90);
+});
+
 it.each([
  {change:"revoked credentials",status:401,sql:"UPDATE Users SET credential_version='revoked' WHERE id=?"},
  {change:"an inactive account",status:401,sql:"UPDATE Users SET active=0 WHERE id=?"},

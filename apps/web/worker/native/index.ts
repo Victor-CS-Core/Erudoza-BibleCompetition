@@ -10,6 +10,8 @@ import { handlePractice } from "./practice/routes";
 import { handleStudy } from "./study/routes";
 import { handleScripture } from "./study/scripture";
 import { handleOnboarding } from "./onboarding/routes";
+import { handleGuest } from "./guest/guest";
+import { handlePublicQuestionFlag } from "./public/public-questions";
 import { handleCoachManagement } from "./onboarding/invitations";
 import { runScheduledWatch } from "./application/pbe-materials";
 import { runTeamPracticeScan } from "./practice/events";
@@ -48,12 +50,19 @@ export default {
       const ingest=await handleSupportIngest(request,env); if(ingest) return ingest;
       const auth=await handleAuth(request,env); if(auth) return auth;
       const onboarding=await handleOnboarding(request,env); if(onboarding) return onboarding;
+      // Guest surface: bounded, unauthenticated-by-design (system-issued
+      // player code), sample questions only. Handled before authenticate()
+      // because a guest code is never an account session.
+      const guest=await handleGuest(request,env); if(guest) return guest;
       const actor=await authenticate(request,env);
       if(url.pathname==="/api/v1/me"&&request.method==="GET") return json(me(actor));
       // Admin Control Center: app-wide and master-admin gated inside the
       // handler — deliberately before the organization match below, because
       // none of its reads are scoped to the caller's club.
       if(url.pathname.startsWith("/api/v1/admin/control-center")){const cc=await handleControlCenter({request,env,actor,orgId:actor.organizationId,path:url.pathname,store:new Store(env.DB)});if(cc)return cc;}
+      // Master-admin curation action for the public sample set (Task 3 owns
+      // the store contract). Master-admin gating lives inside the handler.
+      if(url.pathname.startsWith("/api/v1/admin/public-questions")){const pq=await handlePublicQuestionFlag(request,env,actor);if(pq)return pq;}
       if(url.pathname.startsWith('/api/v1/pbe/disputes')){const dispute=await disputeRoutes({request,env,actor,orgId:actor.organizationId,path:url.pathname,store:new Store(env.DB)});if(dispute)return dispute;}
       if(url.pathname.startsWith("/api/v1/profile/")){const profile=await handleProfile({request,env,actor,orgId:actor.organizationId,path:url.pathname,store:new Store(env.DB)});if(profile)return profile;}
       if(url.pathname.startsWith("/api/v1/study/")||url.pathname.startsWith("/api/v1/progress/")){

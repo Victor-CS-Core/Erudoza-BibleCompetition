@@ -14,7 +14,7 @@ type SeasonOption = { id: string; name: string; pbeEnabled?: boolean };
 const activityLabel = (event: PracticeEvent) => event.activity === "Simulation" ? "Full-event team rehearsal" : "Head-to-head practice";
 const whenText = (event: PracticeEvent) => event.status === "Scheduled" && event.startsAtUtc ? `Starts ${new Date(event.startsAtUtc).toLocaleString()}` : event.status === "Open" ? "Open now" : event.status === "Playing" ? "In progress" : event.status;
 
-function EventForm({ org, seasons, initial, onDone, onCancel }: { org: string; seasons: SeasonOption[]; initial?: PracticeEvent | null; onDone: () => void; onCancel: () => void }) {
+function EventForm({ org, seasons, initial, inviteStudentId, onDone, onCancel }: { org: string; seasons: SeasonOption[]; initial?: PracticeEvent | null; inviteStudentId?: string | null; onDone: () => void; onCancel: () => void }) {
   const { me } = useAuth();
   const cache = useQueryClient();
   const [seasonId, setSeasonId] = useState(initial?.seasonId ?? seasons[0]?.id ?? "");
@@ -35,6 +35,16 @@ function EventForm({ org, seasons, initial, onDone, onCancel }: { org: string; s
   const [pending, setPending] = useState(false);
   const [pbePending, setPbePending] = useState(false);
   const roster = useQuery({ queryKey: ["practice-event-roster", org, seasonId], queryFn: () => practiceApi.eventRoster(org, seasonId), enabled: !!seasonId });
+  // Coach Insights jump: the invited student is pre-placed on Team 1 as soon
+  // as the roster lands (once — the coach can still move or remove them).
+  const [inviteApplied, setInviteApplied] = useState(false);
+  useEffect(() => {
+    if (inviteApplied || !inviteStudentId || initial || !roster.data) return;
+    if (roster.data.members.some(member => member.userId === inviteStudentId)) {
+      setAssignments(current => ({ [inviteStudentId]: 1, ...current }));
+    }
+    setInviteApplied(true);
+  }, [inviteApplied, inviteStudentId, initial, roster.data]);
   const season = seasons.find(entry => entry.id === seasonId);
   const pbeNeeded = activity === "Simulation" || format === "Pbe";
   const teams: (1 | 2)[] = activity === "Simulation" ? [1] : [1, 2];
@@ -128,6 +138,8 @@ function LiveView({ event }: { event: PracticeEvent }) {
 
 export function CoachEvents({ org, seasons }: { org: string; seasons: SeasonOption[] }) {
   const location = useLocation();
+  const inviteStudentId = new URLSearchParams(location.search).get("inviteStudentId");
+  const inviteStudentName = new URLSearchParams(location.search).get("inviteStudentName");
   const navigate = useNavigate();
   const cache = useQueryClient();
   const events = useQuery({ queryKey: ["practice-events", org], queryFn: () => practiceApi.events(org), refetchInterval: nativeCloudflare ? 60000 : 15000 });
@@ -177,7 +189,8 @@ export function CoachEvents({ org, seasons }: { org: string; seasons: SeasonOpti
         {!!finished.length && <><h3>Finished</h3><ul className="practice-hub-rooms">{finished.map(card)}</ul></>}
       </>}
     </Panel>
-    {formOpen && <EventForm org={org} seasons={seasons} initial={editing} onDone={closeForm} onCancel={closeForm} />}
+    {formOpen && inviteStudentId && !editing && <Notice tone="info">Setting up a team quest for {inviteStudentName ?? "your student"} — they are placed on Team 1 below. Fill the remaining seats to open the event.</Notice>}
+    {formOpen && <EventForm org={org} seasons={seasons} initial={editing} inviteStudentId={editing ? null : inviteStudentId} onDone={closeForm} onCancel={closeForm} />}
     {cancelTarget && <ConfirmationDialog title="Cancel this event?" description="The assigned students will be notified. If the room is open, it closes and no one can join." confirmLabel="Cancel event" variant="danger" pending={pending} error={error} onCancel={() => setCancelTarget(null)} onConfirm={() => void act(() => practiceApi.cancelEvent(org, cancelTarget.id)).then(() => setCancelTarget(null))} />}
   </section>;
 }

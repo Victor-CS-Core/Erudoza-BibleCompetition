@@ -78,6 +78,8 @@ export const api = {
     request<import("./trainingTypes").SessionRecap>(`/api/v1/organizations/${orgId}/students/${encodeURIComponent(studentId)}/sessions/${encodeURIComponent(sessionId)}/recap`),
   engagement: (orgId: string) =>
     request<import("./types").EngagementRow[]>(`/api/v1/organizations/${orgId}/engagement`),
+  coachInsights: (orgId: string) =>
+    request<import("./types").CoachInsightRow[]>(`/api/v1/organizations/${orgId}/coach-insights`),
   studentSessionHistory: (orgId: string, studentId: string, before?: string, limit = 30, signal?: AbortSignal) =>
     request<import("./types").SessionHistoryPage>(`/api/v1/organizations/${orgId}/students/${encodeURIComponent(studentId)}/sessions?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ""}`, { signal }),
   studentExportCsvUrl: (orgId: string, studentId: string) =>

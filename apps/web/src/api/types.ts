@@ -390,6 +390,26 @@ export type EngagementRow = {
   quests: { completedThisWeek: number; totalThisWeek: number; rate: number };
 };
 
+/** Coach Insights row: an engagement row plus the server-computed Ready /
+ *  Needs-help classification (Combined Plan Task 4). The verdict is computed
+ *  by the native worker's /coach-insights endpoint — never client-side. */
+export type CoachInsightRow = EngagementRow & {
+  seasonId: string | null;
+  seasonName: string | null;
+  status: "needs-help" | "ready" | "on-track";
+  reason: "not-started" | "review-overdue" | "fading" | "behind" | null;
+  reasonLabel: string | null;
+  eligibleVerseCount: number;
+  masteredCount: number;
+  masteryPercent: number | null;
+  reviewDueCount: number;
+  oldestDueAgeDays: number | null;
+  attemptCount: number;
+  bestStreak: number;
+  daysSinceLastPractice: number | null;
+  noScopeNote: string | null;
+};
+
 /** Gamification Phase 3 §4 — peer momentum: team activity strip data. */
 export type TeamActivity = {
   practicedToday: number;

@@ -3,7 +3,11 @@ import { HttpError } from '../types';
 import { student, students } from './model';
 import { resolvePreference, type DayRecord, type PreferenceRecord } from '../training/store';
 import { levelForXp, XP_VALUES, type XpRecord } from '../training/xp';
-import { creditedDates, streakStatus } from '../training/streak';
+import { bestStreak, creditedDates, streakStatus } from '../training/streak';
+import { trainingScope } from '../training/query';
+import { kid } from '../training/store';
+import { isScoredMasteryVersion } from '../study/engine';
+import type { Mastery } from '../study/routes';
 import { addDays, resolveTrainingCalendar } from '../training/calendar';
 import { trainingNow } from '../training/clock';
 import { honorCatalog } from '../mastery/catalog';
@@ -85,6 +89,152 @@ export async function engagementOverview(ctx: RequestContext): Promise<Engagemen
       quests,
     };
   }));
+}
+
+export type CoachInsightStatus = 'needs-help' | 'ready' | 'on-track';
+export type CoachInsightReason = 'not-started' | 'review-overdue' | 'fading' | 'behind' | null;
+
+export interface CoachInsightInputs {
+  /** Counted attempts this season: the coverage payload's attemptCount definition
+   *  (kind='attempt' Records for org + season, legacy duplicates excluded). */
+  attemptCount: number;
+  reviewDueCount: number;
+  /** Whole days past the oldest due item's reviewDueAt; null when nothing is due. */
+  oldestDueAgeDays: number | null;
+  /** bestStreak() over credited day records — NOT season-scoped (accepted approximation). */
+  bestStreak: number;
+  lastPracticeAtUtc: string | null;
+  eligibleVerseCount: number;
+  masteredCount: number;
+  seasonStartDate: string | null;
+  seasonTargetDate: string | null;
+  nowMs: number;
+}
+
+export interface CoachInsightClassification {
+  status: CoachInsightStatus;
+  reason: CoachInsightReason;
+  /** 1–4 for Needs-help rules (ordering), null otherwise. */
+  ruleOrder: number | null;
+  masteryPercent: number | null;
+  noScopeNote: string | null;
+}
+
+const FOUR_DAYS_MS = 4 * 86400000;
+export const NO_SCOPE_NOTE = 'No assigned verses yet — add a passage to start this quest.';
+
+/** The Ready / Needs-help rule (Combined Plan Task 4): first matching rule wins.
+ *  1 Not started → Needs help · 2 Review overdue (oldest due ≥3 days) → Needs help ·
+ *  3 Fading (best streak ≥3, no counted practice in the last 4 days) → Needs help ·
+ *  4 Behind (mastery <50% and the season is past its calendar midpoint) → Needs help ·
+ *  5 otherwise Ready, which requires mastery ≥50%, nothing due, practice within 4 days.
+ *  Matching no Needs-help rule but failing a Ready condition is On track (neutral).
+ *  A student with counted attempts but 0 eligible verses is On track with a
+ *  no-scope note — excluded from Needs help, never Ready. */
+export function classifyCoachInsight(input: CoachInsightInputs): CoachInsightClassification {
+  const masteryPercent = input.eligibleVerseCount > 0 ? (input.masteredCount / input.eligibleVerseCount) * 100 : null;
+  const practicedWithin4Days = input.lastPracticeAtUtc != null && input.nowMs - Date.parse(input.lastPracticeAtUtc) < FOUR_DAYS_MS;
+  const done = (status: CoachInsightStatus, reason: CoachInsightReason, ruleOrder: number | null, noScopeNote: string | null = null): CoachInsightClassification => ({ status, reason, ruleOrder, masteryPercent, noScopeNote });
+  if (input.attemptCount === 0) return done('needs-help', 'not-started', 1);
+  if (input.eligibleVerseCount === 0) return done('on-track', null, null, NO_SCOPE_NOTE);
+  if (input.reviewDueCount > 0 && input.oldestDueAgeDays != null && input.oldestDueAgeDays >= 3) return done('needs-help', 'review-overdue', 2);
+  if (input.bestStreak >= 3 && !practicedWithin4Days) return done('needs-help', 'fading', 3);
+  const midpointMs = input.seasonStartDate && input.seasonTargetDate
+    ? (Date.parse(`${input.seasonStartDate}T00:00:00Z`) + Date.parse(`${input.seasonTargetDate}T00:00:00Z`)) / 2
+    : null;
+  if (masteryPercent != null && masteryPercent < 50 && midpointMs != null && input.nowMs > midpointMs) return done('needs-help', 'behind', 4);
+  if (masteryPercent != null && masteryPercent >= 50 && input.reviewDueCount === 0 && practicedWithin4Days) return done('ready', null, null);
+  return done('on-track', null, null);
+}
+
+export interface CoachInsightRow extends EngagementRow {
+  seasonId: string | null;
+  seasonName: string | null;
+  status: CoachInsightStatus;
+  reason: CoachInsightReason;
+  reasonLabel: string | null;
+  eligibleVerseCount: number;
+  masteredCount: number;
+  masteryPercent: number | null;
+  reviewDueCount: number;
+  oldestDueAgeDays: number | null;
+  attemptCount: number;
+  bestStreak: number;
+  daysSinceLastPractice: number | null;
+  noScopeNote: string | null;
+}
+
+const REASON_LABELS: Record<Exclude<CoachInsightReason, null>, string> = {
+  'not-started': 'Not started yet',
+  'review-overdue': 'Review overdue',
+  'fading': 'Fading — streak at risk',
+  'behind': 'Behind on mastery',
+};
+
+/** Coach/admin-only Coach Insights classification: one row per student, with
+ *  the Ready / Needs-help verdict computed here (never client-side). Per
+ *  student the current season comes from trainingScope(learner, null) — no
+ *  season id is taken from the client — and counted attempts use exactly the
+ *  coverage payload's SQL definition. Rows are ordered Needs help first (by
+ *  rule precedence, then days-since-last-practice descending), then Ready,
+ *  then On track. No writes. */
+export async function coachInsights(ctx: RequestContext): Promise<CoachInsightRow[]> {
+  const engagement = await engagementOverview(ctx);
+  const nowMs = Date.parse(trainingNow());
+  const rows = await Promise.all(engagement.map(async (row) => {
+    const learner = learnerCtx(ctx, row.studentId);
+    const scope = await trainingScope(learner, null);
+    const season = scope.season;
+    let attemptCount = 0;
+    if (season) {
+      attemptCount = (await ctx.env.DB.prepare("SELECT count(*) AS n FROM Records INDEXED BY Records_scope WHERE kind='attempt' AND org_id=? AND season_id=? AND owner_id=? AND coalesce(json_extract(data,'$.isLegacyDuplicate'),0)=0").bind(ctx.orgId, season.id, row.studentId).first<{ n: number }>())?.n ?? 0;
+    }
+    const requiredIds = new Set<string>();
+    for (const source of scope.requiredSources) { requiredIds.add(source.id); requiredIds.add(kid(source)); }
+    const masteryRows = season ? await ctx.store.list<Mastery>('mastery', ctx.orgId, { seasonId: season.id, ownerId: row.studentId }) : [];
+    const relevant = masteryRows.filter(m => requiredIds.has(m.sourceUnitId) || requiredIds.has(m.knowledgeUnitId));
+    const masteredUnits = new Set(relevant.filter(m => m.level === 'Mastered' && isScoredMasteryVersion(m.algorithmVersion)).map(m => m.knowledgeUnitId));
+    const due = relevant.filter(m => m.reviewDueAt && Date.parse(m.reviewDueAt) <= nowMs);
+    const oldestDueAgeDays = due.length ? Math.floor((nowMs - Math.min(...due.map(m => Date.parse(m.reviewDueAt)))) / 86400000) : null;
+    const credited = await creditedDates(learner);
+    const classification = classifyCoachInsight({
+      attemptCount,
+      reviewDueCount: new Set(due.map(m => m.knowledgeUnitId)).size,
+      oldestDueAgeDays,
+      bestStreak: bestStreak(credited),
+      lastPracticeAtUtc: row.lastActiveAtUtc,
+      eligibleVerseCount: scope.requiredSources.length,
+      masteredCount: masteredUnits.size,
+      seasonStartDate: season?.startDate ?? null,
+      seasonTargetDate: season?.targetCompetitionDate ?? null,
+      nowMs,
+    });
+    return {
+      ...row,
+      seasonId: season?.id ?? null,
+      seasonName: season?.name ?? null,
+      status: classification.status,
+      reason: classification.reason,
+      reasonLabel: classification.reason ? REASON_LABELS[classification.reason] : null,
+      eligibleVerseCount: scope.requiredSources.length,
+      masteredCount: masteredUnits.size,
+      masteryPercent: classification.masteryPercent,
+      reviewDueCount: new Set(due.map(m => m.knowledgeUnitId)).size,
+      oldestDueAgeDays,
+      attemptCount,
+      bestStreak: bestStreak(credited),
+      daysSinceLastPractice: row.lastActiveAtUtc ? Math.floor((nowMs - Date.parse(row.lastActiveAtUtc)) / 86400000) : null,
+      noScopeNote: classification.noScopeNote,
+      ruleOrder: classification.ruleOrder,
+    };
+  }));
+  const statusRank = { 'needs-help': 0, 'ready': 1, 'on-track': 2 } as const;
+  return rows
+    .sort((a, b) => statusRank[a.status] - statusRank[b.status]
+      || (a.ruleOrder ?? 99) - (b.ruleOrder ?? 99)
+      || (b.daysSinceLastPractice ?? Number.POSITIVE_INFINITY) - (a.daysSinceLastPractice ?? Number.POSITIVE_INFINITY)
+      || a.name.localeCompare(b.name))
+    .map(({ ruleOrder, ...row }) => { void ruleOrder; return row; });
 }
 
 /** Room-completion hook participation record (written by another agent's hook; may be absent). */

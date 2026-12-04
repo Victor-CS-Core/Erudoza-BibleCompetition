@@ -3,6 +3,7 @@ import { Navigate, createBrowserRouter, useSearchParams } from "react-router-dom
 import { useAuth } from "../auth/AuthContext";
 import { Suspense, type ReactNode } from "react";
 import { LoginPage } from "../features/auth/LoginPage";
+import { GuestPage } from "../features/guest/GuestPage";
 import { CoachOnboardingPage } from "../features/auth/CoachOnboardingPage";
 import { LandingPage } from "../features/marketing/LandingPage";
 import { AppShell } from "../layouts/AppShell";
@@ -117,6 +118,10 @@ export function ProgressRedirect() {
 export const router = createBrowserRouter([
   { path: "/", element: <LandingPage />, errorElement: <RouteProblemPage /> },
   { path: "/login", element: <LoginPage />, errorElement: <RouteProblemPage /> },
+  // Exempt public surface (1) in the Combined Plan's Global Constraints:
+  // the bounded guest route. Outside the signed-in app; adds no signed-in
+  // screen or tab.
+  { path: "/guest", element: <GuestPage />, errorElement: <RouteProblemPage /> },
   { path: "/signup", element: <CoachOnboardingPage key="signup" mode="signup" />, errorElement: <RouteProblemPage /> },
   { path: "/forgot-password", element: <CoachOnboardingPage key="recovery" mode="recovery" />, errorElement: <RouteProblemPage /> },
   { path: "/join-coach", element: <CoachOnboardingPage key="invitation" mode="invitation" />, errorElement: <RouteProblemPage /> },

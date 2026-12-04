@@ -10,7 +10,6 @@ import { AppIcon } from "../../components/AppIcon";
 import type { IconName } from "../../components/AppIcon";
 import { Badge, Button, LinkButton, Notice, PageHeader, Panel, Select } from "../../components/ui";
 import { SeasonStatusBadge } from "./SeasonStatusBadge";
-import { formatCoverageScope } from "./passageRanges";
 
 const startOfLocalDayMs = () => {
   const d = new Date();
@@ -34,6 +33,7 @@ type AttentionItem = { key: string; icon: IconName; text: string; /** Deep link 
 export function AdminHomePage() {
   const { me } = useAuth();
   const [selectedId, setSelectedId] = useState("");
+  const [insightFilter, setInsightFilter] = useState<"needs-help" | "ready" | "all">("needs-help");
   const orgId = me?.organizationId ?? "";
   const seasons = useQuery({ queryKey: ["seasons", orgId], queryFn: () => api.seasons(orgId), enabled: !!orgId });
   const selected = seasons.data?.find((s) => s.id === selectedId) ?? seasons.data?.find((s) => s.status === "Active") ?? seasons.data?.[0];
@@ -49,8 +49,10 @@ export function AdminHomePage() {
     enabled: !!orgId && rows.length > 0,
     staleTime: 30_000,
   });
+  const insights = useQuery({ queryKey: ["coach-insights", orgId], queryFn: () => api.coachInsights(orgId), enabled: !!orgId, staleTime: 30_000 });
+  const insightRows = insights.data ?? [];
+  const visibleInsights = insightRows.filter((row) => insightFilter === "all" || row.status === insightFilter);
   const seasonEngagement = (engagement.data ?? []).filter((row) => seasonStudentIds.has(row.studentId));
-  const engagementByStudentId = new Map((engagement.data ?? []).map((row) => [row.studentId, row]));
   const idleStudents = seasonEngagement.filter((row) => row.practiceDaysThisWeek === 0);
   const todayStartMs = startOfLocalDayMs();
   // Compare the UTC activity timestamp against the coach's local day start:
@@ -67,7 +69,7 @@ export function AdminHomePage() {
 
   const attention: AttentionItem[] = [];
   if (reviewStudentIds.size) attention.push({ key: "review", icon: "review", text: `${reviewStudentIds.size} of ${studentCount} ${studentCount === 1 ? "student has" : "students have"} passages due for review.`, to: `/admin/students?filter=review&seasonId=${selected?.id ?? ""}` });
-  if (idleStudents.length) attention.push({ key: "idle", icon: "users", text: `${idleStudents.length} ${idleStudents.length === 1 ? "student hasn't" : "students haven't"} practiced this week.`, to: `/admin/students?tab=engagement&seasonId=${selected?.id ?? ""}` });
+  if (idleStudents.length) attention.push({ key: "idle", icon: "users", text: `${idleStudents.length} ${idleStudents.length === 1 ? "student hasn't" : "students haven't"} practiced this week.`, to: "/admin#coach-insights" });
   if (notStartedStudentIds.size) attention.push({ key: "not-started", icon: "flag", text: `${notStartedStudentIds.size} ${notStartedStudentIds.size === 1 ? "student hasn't" : "students haven't"} started the assigned passage yet.`, to: `/admin/students?filter=not-started&seasonId=${selected?.id ?? ""}` });
 
   return <div>
@@ -84,14 +86,27 @@ export function AdminHomePage() {
             <Link to="/admin/students">Open student directory →</Link>
           </div>
         </Panel>}
-        <Panel><div className="training-section-heading"><h2>Student progress</h2><Link to="/admin/students">Student directory →</Link></div>{rows.length ? <div className="training-table-scroll"><table className="training-table training-progress-table"><thead><tr><th>Student</th><th>Assigned passage</th><th>Mastery</th><th>Review</th></tr></thead><tbody>{rows.map((s, index) => {
-          const percent = s.eligibleUnitCount > 0 ? Math.min(100, Math.round(s.masteredCount / s.eligibleUnitCount * 100)) : null;
-          const activity = progressActivity(engagementByStudentId.get(s.studentUserId));
-          return <tr key={`${s.studentUserId}-${index}`}><td><Link className="training-student-link" to={`/admin/seasons/${selected.id}/students/${s.studentUserId}/progress`}><ProfileAvatar userId={s.studentUserId} displayName={s.displayName} size={40} /><strong>{s.displayName}</strong></Link></td><td data-label="Assigned passage">{formatCoverageScope(s)}</td><td data-label="Mastery"><div className="training-table-mastery"><strong>{percent === null ? "—" : `${percent}%`}</strong>{percent !== null && <progress value={percent} max={100} aria-label={`${s.displayName} assigned passage mastery`} />}</div><small>{s.masteredCount} of {s.eligibleUnitCount} required verses</small>{!!s.optionalUnitCount && <small>Plus {s.optionalUnitCount} optional {s.optionalUnitCount === 1 ? "verse" : "verses"} — practice only, not counted</small>}{activity && <p className="training-progress-activity">{activity}</p>}</td><td data-label="Review"><Badge tone={s.reviewDueCount ? "warning" : "neutral"}>{s.reviewDueCount ? `${s.reviewDueCount} due` : s.attemptCount ? "Up to date" : "Not started"}</Badge></td></tr>;
-        })}</tbody></table></div> : <div className="training-empty"><p>No students assigned to this season yet.</p><Link to={`/admin/seasons/${selected.id}?step=students`}>Assign your first passage →</Link></div>}</Panel>
       </>}
       <div className="training-coach-actions"><div className="training-controls"><LinkButton to={`/admin/seasons/${selected.id}?step=students`}>Manage assignments <AppIcon name="arrow" /></LinkButton><LinkButton variant="secondary" to="/admin/practice">Plan team practice <AppIcon name="arrow" /></LinkButton></div></div>
       <Panel as="div" className="training-your-training"><span className="training-icon-tile"><AppIcon name="flame" /></span><div><strong>Your training</strong><small>{myStreak && myStreak.current > 0 && myXp ? `${myStreak.current}-day streak · Level ${myXp.level} · ${myXp.levelName} · ${myXp.total} XP` : "Practice in student mode to keep your own streak."}</small></div><Link to="/student">Open your Training HQ →</Link></Panel>
     </>}
+      <Panel id="coach-insights" data-testid="coach-insights"><div className="training-section-heading"><h2>Coach Insights</h2><Link to="/admin/students">Student directory →</Link></div>
+        <p>Who needs a hand and who is ready for the next quest — ranked by streak, XP this week, practice days, quests, level and achievement patches.</p>
+        <div className="coach-insights-filters" role="group" aria-label="Filter students by status">
+          <Button variant={insightFilter === "needs-help" ? "primary" : "secondary"} size="compact" aria-pressed={insightFilter === "needs-help"} onClick={() => setInsightFilter("needs-help")}>Needs help ({insightRows.filter((row) => row.status === "needs-help").length})</Button>
+          <Button variant={insightFilter === "ready" ? "primary" : "secondary"} size="compact" aria-pressed={insightFilter === "ready"} onClick={() => setInsightFilter("ready")}>Ready ({insightRows.filter((row) => row.status === "ready").length})</Button>
+          <Button variant={insightFilter === "all" ? "primary" : "secondary"} size="compact" aria-pressed={insightFilter === "all"} onClick={() => setInsightFilter("all")}>All ({insightRows.length})</Button>
+        </div>
+        {insights.isPending ? <Notice>Loading Coach Insights…</Notice> : insights.isError ? <Notice tone="danger"><p>Coach Insights could not load.</p><Button variant="secondary" onClick={() => void insights.refetch()}>Try again</Button></Notice> : visibleInsights.length ? <ul className="coach-insights-list">{visibleInsights.map((row) => <li key={row.studentId} className="coach-insights-row">
+          <div className="coach-insights-row-head"><Link className="training-student-link" to={`/admin/students?studentId=${encodeURIComponent(row.studentId)}`}><ProfileAvatar userId={row.studentId} displayName={row.name} size={40} /><strong>{row.name}</strong></Link><Badge tone={row.status === "needs-help" ? "warning" : row.status === "ready" ? "success" : "neutral"}>{row.status === "needs-help" ? "Needs help" : row.status === "ready" ? "Ready" : "On track"}</Badge></div>
+          {row.reasonLabel && <p className="coach-insights-reason">{row.reasonLabel}</p>}
+          {row.noScopeNote && <p className="coach-insights-note">{row.noScopeNote}</p>}
+          <p className="coach-insights-stats">{row.masteryPercent === null ? "No mastery yet" : `Mastery ${Math.round(row.masteryPercent)}% (${row.masteredCount} of ${row.eligibleVerseCount} verses)`} · Streak {row.streak} · {row.xpThisWeek.toLocaleString()} XP this week · {row.practiceDaysThisWeek}/7 practice days · Quests {row.quests.totalThisWeek ? `${row.quests.completedThisWeek}/${row.quests.totalThisWeek}` : "—"} · Level {row.level} {row.levelName} · {row.honorsEarned} achievement {row.honorsEarned === 1 ? "patch" : "patches"} · {progressActivity(row) ?? "No practice yet"}</p>
+          <div className="coach-insights-actions">
+            <LinkButton size="compact" variant="secondary" to={`/admin/assignments?studentId=${encodeURIComponent(row.studentId)}${row.seasonId ? `&seasonId=${encodeURIComponent(row.seasonId)}` : ""}`}>Assignments<span className="sr-only"> for {row.name}</span></LinkButton>
+            <LinkButton size="compact" variant="secondary" to={`/admin/practice?inviteStudentId=${encodeURIComponent(row.studentId)}&inviteStudentName=${encodeURIComponent(row.name)}#create-event`}>Team quest<span className="sr-only"> for {row.name}</span></LinkButton>
+          </div>
+        </li>)}</ul> : <p>{insightFilter === "needs-help" ? "No one needs help right now — the whole team is on track." : insightFilter === "ready" ? "No one is marked Ready yet." : "No students yet."}</p>}
+      </Panel>
   </div>;
 }

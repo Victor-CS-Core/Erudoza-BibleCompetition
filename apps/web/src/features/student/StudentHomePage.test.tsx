@@ -163,17 +163,18 @@ it("shows the retired Progress page's contents on HQ: activity totals, the picke
   expect(screen.getByText(/Ready to study — these are your passages for this season\./)).toBeInTheDocument();
 });
 
-it("orders HQ as welcome, assigned passages, this week, assignment card, then activity", async () => {
+it("orders HQ as welcome, this week, assignment card, then the More ways disclosure (assigned passages and activity inside it)", async () => {
   home();
   const heading = await screen.findByRole("heading", { name: "Welcome to your PBE training HQ" });
-  const assigned = await screen.findByRole("heading", { name: "Your assigned passages" });
   const week = await screen.findByRole("heading", { name: "This week" });
   const mission = await screen.findByRole("heading", { name: "Practice your assigned Scripture." });
-  const activity = await screen.findByRole("heading", { name: "Your activity so far" });
+  const demoted = await screen.findByTestId("more-ways-to-practice");
+  const assigned = within(demoted).getByRole("heading", { name: "Your assigned passages" });
+  const activity = await within(demoted).findByRole("heading", { name: "Your activity so far" });
   const before = Node.DOCUMENT_POSITION_PRECEDING;
-  expect(assigned.compareDocumentPosition(heading) & before).toBeTruthy();
-  expect(week.compareDocumentPosition(assigned) & before).toBeTruthy();
+  expect(week.compareDocumentPosition(heading) & before).toBeTruthy();
   expect(mission.compareDocumentPosition(week) & before).toBeTruthy();
+  expect(assigned.compareDocumentPosition(mission) & before).toBeTruthy();
   expect(activity.compareDocumentPosition(mission) & before).toBeTruthy();
 });
 
@@ -199,6 +200,70 @@ it("folds the choose-passages notice into the assignment card for an adult with 
   expect(screen.getByRole("link", { name: "Start due reviews" })).toHaveAttribute("href", "/student/study?mode=Review&format=Memory&seasonId=s");
   expect(screen.queryByLabelText("DUE")).not.toBeInTheDocument();
   expect(screen.getByText("0 of 0 cards completed")).toBeInTheDocument();
+});
+
+describe("Task 2: HQ has exactly one primary action (precedence)", () => {
+  // Primary CTAs outside the demoted "More ways to practice" disclosure.
+  const primaryCtas = () => [...document.querySelectorAll<HTMLElement>(".ds-button-primary")].filter(el => !el.closest("[data-testid='more-ways-to-practice']"));
+  it("(a) mission + assigned passages: the mission step is the ONLY primary CTA and the passage is the first demoted item", async () => {
+    home();
+    const primary = await screen.findByTestId("start-todays-deck");
+    expect(primary).toHaveAttribute("href", expect.stringContaining("mode=Review"));
+    expect(primaryCtas()).toHaveLength(1);
+    expect(primaryCtas()[0]).toBe(primary);
+    const demoted = screen.getByTestId("more-ways-to-practice");
+    expect(await within(demoted).findByTestId("progress-top-folio")).toBeInTheDocument();
+    expect(within(demoted).getByRole("heading", { name: "Your assigned passages" })).toBeInTheDocument();
+    // Assigned passages are the FIRST item of the demoted list.
+    expect(demoted.querySelector(".training-assigned-passages")).not.toBeNull();
+    expect(demoted.firstElementChild?.nextElementSibling?.classList.contains("training-assigned-passages") || demoted.querySelector("summary")?.nextElementSibling?.classList.contains("training-assigned-passages")).toBe(true);
+    // The demoted surfaces are all inside the one disclosure.
+    expect(within(demoted).getByTestId("passage-picker")).toBeInTheDocument();
+    expect(within(demoted).getByTestId("leaderboard-card")).toBeInTheDocument();
+    expect(within(demoted).getByTestId("progress-top-folio")).toBeInTheDocument();
+  });
+  it("(b) due review: only the review start is primary — the due-reviews row is demoted to secondary", async () => {
+    home();
+    const primary = await screen.findByTestId("start-todays-deck");
+    expect(primary).toHaveAttribute("href", expect.stringContaining("mode=Review"));
+    expect(primaryCtas()).toHaveLength(1);
+    const dueRow = await screen.findByRole("link", { name: "Start due reviews" });
+    expect(dueRow).not.toHaveClass("ds-button-primary");
+    expect(screen.getByTestId("start-simulation")).not.toHaveClass("ds-button-primary");
+  });
+  it("(c) mission complete, passages remain: the next passage is the primary CTA", async () => {
+    const data = todayFixture();
+    vi.mocked(trainingApi.today).mockResolvedValue({ ...data, nextAction: null, mission: { ...data.mission, status: "Complete", steps: [{ kind: "Review", target: 4, completed: 4, status: "Complete", sessionId: "review-done" }, { kind: "Practice", target: 8, completed: 8, status: "Complete", sessionId: "practice-done" }] } });
+    home();
+    const primary = await screen.findByTestId("start-todays-deck");
+    expect(primary).toHaveTextContent("Review Daniel 1:1–3");
+    expect(primary).toHaveAttribute("href", expect.stringContaining("assignmentId=a1"));
+    expect(primaryCtas()).toHaveLength(1);
+    expect(primaryCtas()[0]).toBe(primary);
+    expect(screen.getByRole("link", { name: "See today’s recap" })).not.toHaveClass("ds-button-primary");
+  });
+  it("(e-student) no mission and no assignments: one starter CTA points the student to their coach", async () => {
+    vi.mocked(trainingApi.today).mockResolvedValue(todayFixture({ seasonId: null, seasonStatus: "None", mission: { id: null, revision: null, status: "Unavailable", scopeVersion: null, explanation: null, steps: [] }, nextAction: null }));
+    vi.mocked(api.myAssignments).mockResolvedValue([] as never);
+    vi.mocked(api.progress).mockResolvedValue({ ...(hqProgressFixture() as Record<string, unknown>), assignments: [] } as never);
+    home();
+    const starter = await screen.findByTestId("hq-starter-action");
+    expect(starter).toHaveTextContent("Ask your coach for your first quest");
+    expect(primaryCtas()).toHaveLength(1);
+    expect(primaryCtas()[0]).toBe(starter);
+  });
+  it("(e-adult) no mission and no assignments: an Adult in learner mode gets a self-selected-passage starter as the only primary", async () => {
+    account.kind = "Adult";
+    vi.mocked(trainingApi.today).mockResolvedValue(todayFixture({ seasonId: null, seasonStatus: "None", mission: { id: null, revision: null, status: "Unavailable", scopeVersion: null, explanation: null, steps: [] }, nextAction: null }));
+    vi.mocked(api.myAssignments).mockResolvedValue([] as never);
+    vi.mocked(api.progress).mockResolvedValue({ ...(hqProgressFixture() as Record<string, unknown>), assignments: [] } as never);
+    home();
+    const starter = await screen.findByRole("link", { name: "My assignments" });
+    expect(starter).toHaveAttribute("href", "/student/assignments");
+    expect(primaryCtas()).toHaveLength(1);
+    expect(primaryCtas()[0]).toBe(starter);
+    expect(screen.queryByTestId("hq-starter-action")).not.toBeInTheDocument();
+  });
 });
 
 describe("StudentHomePage phone layout (Option D)", () => {

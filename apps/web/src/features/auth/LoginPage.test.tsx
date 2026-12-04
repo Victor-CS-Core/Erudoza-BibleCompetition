@@ -81,6 +81,13 @@ describe("LoginPage Field Guide Academy", () => {
     expect(screen.getByRole("link", { name: "Create a club" })).toHaveAttribute("href", "/signup");
     expect(screen.getByRole("link", { name: "reset your password" })).toHaveAttribute("href", "/forgot-password");
   });
+  it("shows exactly one guest entry, pointing at the public guest route", () => {
+    renderLogin();
+    const entries = screen.getAllByTestId("guest-entry");
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toHaveAttribute("href", "/guest");
+    expect(entries[0]).toHaveTextContent(/try as a guest/i);
+  });
   it("lets the explorer reveal the password without changing the login contract", () => {
     renderLogin();
 

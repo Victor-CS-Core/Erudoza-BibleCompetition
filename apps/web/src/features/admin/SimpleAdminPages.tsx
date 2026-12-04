@@ -11,7 +11,6 @@ import { SeasonAssignmentEditor } from "./SeasonWizardPage";
 import { ConfirmationDialog } from "../../components/ui/ConfirmationDialog";
 import { StudentTable } from "./StudentTable";
 import { StudentDashboardPanel } from "./StudentDashboardPanel";
-import { EngagementTab } from "./EngagementTab";
 import { SeasonStatusBadge } from "./SeasonStatusBadge";
 import { formatCoverageScope } from "./passageRanges";
 
@@ -47,16 +46,13 @@ export function StudentsPage() {
   const [dashboardStudent, setDashboardStudent] = useState<Student | null>(null);
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [tab, setTab] = useState<"directory" | "engagement">(() => new URLSearchParams(location.search).get("tab") === "engagement" ? "engagement" : "directory");
   // Coach overview deep links arrive pre-filtered: ?filter=review|not-started
-  // with the overview's season, or ?tab=engagement with the season for the
-  // Engagement tab's season filter. The URL is the source of truth so the
-  // filtered view is shareable and the notice can clear it.
+  // with the overview's season. The URL is the source of truth so the
+  // filtered view is shareable and the notice can clear it. (The Engagement
+  // tab was removed in Combined Plan Task 4 — its ranking lives in Coach
+  // Insights on the Admin Home overview now.)
   const directoryFilter = searchParams.get("filter") === "review" || searchParams.get("filter") === "not-started" ? searchParams.get("filter") as "review" | "not-started" : null;
   const filterSeasonId = directoryFilter ? searchParams.get("seasonId") : null;
-  useEffect(() => {
-    if (searchParams.get("tab") === "engagement") setTab("engagement");
-  }, [searchParams]);
   // The context links "Student directory" / "Add student" navigate to
   // #student-directory / #add-student. Those panels only exist on the
   // Directory tab, so sync the tab when the hash targets them — otherwise
@@ -66,9 +62,7 @@ export function StudentsPage() {
       ? location.hash.slice(1)
       : null;
     if (!targetId) return;
-    setTab("directory");
-    // The tab switch unmounts the Engagement tab and mounts the panels, so
-    // wait a frame before scrolling to the revealed panel.
+    // Wait a frame before scrolling to the panel.
     const frame = requestAnimationFrame(() => {
       const panel = document.getElementById(targetId);
       if (!panel) return;
@@ -80,6 +74,12 @@ export function StudentsPage() {
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   const students = useQuery({ queryKey: ["students", me?.organizationId], queryFn: () => api.students(me!.organizationId), enabled: !!me });
+  const dashboardStudentId = searchParams.get("studentId");
+  useEffect(() => {
+    if (!dashboardStudentId || !students.data || dashboardStudent) return;
+    const target = students.data.find(student => student.userId === dashboardStudentId);
+    if (target) setDashboardStudent(target);
+  }, [dashboardStudentId, students.data, dashboardStudent]);
   // The directory filter reuses the overview's own coverage computation:
   // review = a coverage row with reviews due; not-started = no attempts yet.
   const filterCoverage = useQuery({ queryKey: ["coverage", me?.organizationId, filterSeasonId], queryFn: () => api.coverage(me!.organizationId, filterSeasonId!), enabled: !!me && !!filterSeasonId });
@@ -107,11 +107,7 @@ export function StudentsPage() {
     <PageHeader title="Students" description="Add students and manage their sign-in details." />
 
     {error && !resetStudentId && <Notice tone="danger">{error}</Notice>}
-    <div role="tablist" aria-label="Students views" className="ds-tablist">
-      <Button variant={tab === "directory" ? "primary" : "secondary"} size="compact" role="tab" aria-selected={tab === "directory"} onClick={() => setTab("directory")}>Directory</Button>
-      <Button variant={tab === "engagement" ? "primary" : "secondary"} size="compact" role="tab" aria-selected={tab === "engagement"} onClick={() => setTab("engagement")}>Engagement</Button>
-    </div>
-    {tab === "directory" ? <>
+    <>
     <Panel id="student-directory" tabIndex={-1}><h2>Student directory</h2>
       {directoryFilter && (filterCoverage.isPending ? <p role="status">Loading the filtered list…</p> : filterCoverage.isError ? <QueryError retry={() => void filterCoverage.refetch()}>The filter could not load.</QueryError> : <Notice>Showing {visibleStudents?.length ?? 0} {visibleStudents?.length === 1 ? "student" : "students"} who {directoryFilter === "review" ? (visibleStudents?.length === 1 ? "has passages due for review" : "have passages due for review") : (visibleStudents?.length === 1 ? "hasn't started the assigned passage yet" : "haven't started the assigned passage yet")} in {filterCoverage.data?.seasonName ?? "this season"}. <Button variant="secondary" size="compact" onClick={clearDirectoryFilter}>Show everyone</Button></Notice>)}
       {students.isPending && <p role="status">Loading students…</p>}
@@ -149,7 +145,7 @@ export function StudentsPage() {
         <Button data-testid="add-student" type="submit" disabled={!canCreate || create.isPending}>{create.isPending ? "Adding student…" : "Add student"}</Button>
       </form>
     </Panel>
-    </> : <EngagementTab initialSeasonId={searchParams.get("seasonId")} />}
+    </>
   </div>;
 }
 

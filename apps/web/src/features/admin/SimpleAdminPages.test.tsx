@@ -10,7 +10,7 @@ import type { Season, SeasonCoverage } from "../../api/types";
 import { AssignmentsPage, SeasonsListPage, StudentsPage } from "./SimpleAdminPages";
 import { ToastProvider } from "../../components/ui";
 
-vi.mock("../../api/client", () => ({ api: { seasons: vi.fn(), students: vi.fn(), coverage: vi.fn(), createStudent: vi.fn(), resetStudentPassword: vi.fn() } }));
+vi.mock("../../api/client", () => ({ api: { seasons: vi.fn(), students: vi.fn(), coverage: vi.fn(), createStudent: vi.fn(), resetStudentPassword: vi.fn(), studentDashboard: vi.fn() } }));
 vi.mock("../../auth/AuthContext", () => ({ useAuth: () => ({ me: { organizationId: "org-1" } }) }));
 function season(id: string, name: string, status: string): Season {
   return { id, name, status, organizationId: "org-1", yearLabel: "2026", ruleProfileKey: "PBE_STYLE_V1", ruleProfileVersion: 1, startDate: null, targetCompetitionDate: null, scopeUnitCount: 4, assignmentCount: 2 };
@@ -36,6 +36,7 @@ describe("Coach directory pages", () => {
     vi.mocked(api.seasons).mockResolvedValue([season("draft", "Joshua", "Draft"), season("active", "Daniel", "Active")]);
     vi.mocked(api.students).mockResolvedValue([student]);
     vi.mocked(api.coverage).mockResolvedValue(coverage);
+    vi.mocked(api.studentDashboard).mockRejectedValue(new Error("offline"));
     vi.mocked(api.createStudent).mockResolvedValue(student);
     vi.mocked(api.resetStudentPassword).mockResolvedValue(undefined);
   });
@@ -96,22 +97,20 @@ describe("Coach directory pages", () => {
     expect(await screen.findByText("Password updated.")).toBeInTheDocument();
     expect(api.resetStudentPassword).toHaveBeenCalledWith("org-1", "student-1", "ChangedPass123");
   });
-  it("switches to the Directory tab when a hash link targets a directory panel", async () => {
+  it("has no Engagement tab and reveals the directory panel a hash link targets", async () => {
     renderPage(<><HashJumper hash="#add-student" label="Add student" /><StudentsPage /></>);
-    fireEvent.click(screen.getByRole("tab", { name: "Engagement" }));
-    expect(screen.getByRole("tab", { name: "Engagement" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByRole("heading", { name: "Add a student" })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add student" }));
+    // The Engagement tab is gone (Combined Plan Task 4): StudentsPage is the
+    // Directory only, and Coach Insights lives on the Admin Home overview.
+    expect(screen.queryByRole("tab", { name: "Engagement" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("button", { name: "Add student" })[0]);
     expect(await screen.findByRole("heading", { name: "Add a student" })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Directory" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.queryByRole("heading", { name: "Engagement" })).not.toBeInTheDocument();
   });
   it("reveals, scrolls to, and focuses the hash-targeted panel", async () => {
     const scrollIntoView = vi.fn();
     window.HTMLElement.prototype.scrollIntoView = scrollIntoView;
     try {
       renderPage(<><HashJumper hash="#student-directory" label="Student directory" /><StudentsPage /></>);
-      fireEvent.click(screen.getByRole("tab", { name: "Engagement" }));
       fireEvent.click(screen.getByRole("button", { name: "Student directory" }));
       await waitFor(() => expect(document.activeElement).toHaveAttribute("id", "student-directory"));
       expect(scrollIntoView).toHaveBeenCalled();
@@ -182,5 +181,11 @@ describe("Coach directory pages", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show everyone" }));
     expect((await screen.findAllByText("Ruth Student")).length).toBeGreaterThan(0);
     expect(screen.getByTestId("location")).not.toHaveTextContent("filter=review");
+  });
+
+  it("opens the tapped student's dashboard panel from the Coach Insights deep link", async () => {
+    renderPage(<StudentsPage />, "/admin/students?studentId=student-1");
+    expect(await screen.findByRole("heading", { name: "Daniel Student" })).toBeInTheDocument();
+    expect(api.studentDashboard).toHaveBeenCalled();
   });
 });

@@ -33,6 +33,25 @@ it("clears private cache and pending answers on logout and account replacement",
  fireEvent.click(screen.getByText("Login B")); await screen.findByText("b");
  expect(client.getQueryCache().getAll()).toHaveLength(0);
 });
+it("shared tablet (Task 2 Step 4): student B sees none of student A's session state, cached passage, or notifications", async () => {
+ const client = setup(); await screen.findByText("a");
+ // Student A's private state on the shared browser profile: cached passage
+ // progress, notifications, and a pending answer in session storage.
+ client.setQueryData(["training-today", "s", "org", "a"], { cachedPassage: "Daniel 1:1 — A's passage" });
+ client.setQueryData(["notifications", "org", "a"], [{ id: "n-a", text: "A's coach replied" }]);
+ client.setQueryData(["progress", "s"], { seasonName: "A's season" });
+ sessionStorage.setItem("erudoza:attempt:session-a", "A's private answer");
+ fireEvent.click(screen.getByText("Logout")); await screen.findByText("anonymous");
+ expect(client.getQueryCache().getAll()).toHaveLength(0);
+ expect(sessionStorage.length).toBe(0);
+ fireEvent.click(screen.getByText("Login B")); await screen.findByText("b");
+ // B's cache holds none of A's entries under any of A's keys.
+ expect(client.getQueryCache().getAll()).toHaveLength(0);
+ expect(client.getQueryData(["training-today", "s", "org", "a"])).toBeUndefined();
+ expect(client.getQueryData(["notifications", "org", "a"])).toBeUndefined();
+ expect(client.getQueryData(["progress", "s"])).toBeUndefined();
+ expect(sessionStorage.getItem("erudoza:attempt:session-a")).toBeNull();
+});
 it("cancels old in-flight reads so they cannot repopulate another account's cache", async () => {
  const client = setup(); await screen.findByText("a"); let resolve!: (value: string) => void;
  const pending = client.fetchQuery({ queryKey: ["progress"], queryFn: () => new Promise<string>(done => { resolve = done; }) }).catch(() => undefined);

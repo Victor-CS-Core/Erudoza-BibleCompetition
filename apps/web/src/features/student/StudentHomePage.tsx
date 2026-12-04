@@ -22,6 +22,7 @@ import { WeeklyGoalDialog } from "./WeeklyGoalDialog";
 import { LeaderboardCard } from "./TeamMomentum";
 import { academyActivityName, academyRecentExactPercent, canStartAcademyTrack } from "./academyTracks";
 import { honorAsset, trainingLink } from "./trainingAssets";
+import { formatPassageCitation } from "../admin/passageRanges";
 import "./student.css";
 export function StudentHomePage() {
   const { me } = useAuth();
@@ -68,6 +69,32 @@ export function StudentHomePage() {
   // bottom action dock instead of the card (same label, same href — the dock
   // replaces the in-flow button, never duplicates it).
   const startDeck = available && !completedSessionId && action ? { label: action.label, href: study(action.mode, action.sessionId, true) } : null;
+  // Task 2 precedence — HQ has exactly ONE primary action, always carried by
+  // the existing startDeck/ActionDock mechanism: (1) the next incomplete
+  // mission step (startDeck above); (2) mission complete or absent → the next
+  // assigned passage; (3) neither → the starter state below.
+  const sortedAssignments = [...(progressData?.assignments ?? [])].sort((a, b) => a.bookKey.localeCompare(b.bookKey) || a.startChapter - b.startChapter || a.startVerse - b.startVerse);
+  const nextAssignment = sortedAssignments[0] ?? null;
+  const nextAssignmentDue = !!nextAssignment && (progressData?.mastery ?? []).some(m => m.bookKey === nextAssignment.bookKey && m.chapter != null && m.verse != null
+    && (m.chapter > nextAssignment.startChapter || (m.chapter === nextAssignment.startChapter && m.verse >= nextAssignment.startVerse))
+    && (m.chapter < nextAssignment.endChapter || (m.chapter === nextAssignment.endChapter && m.verse <= nextAssignment.endVerse))
+    && (m.level === "Review" || (m.reviewDueAtUtc != null && Date.parse(m.reviewDueAtUtc) <= Date.now())));
+  const passageDeck = !startDeck && !choosePassages && data?.seasonStatus === "Active" && nextAssignment
+    ? { label: `${nextAssignmentDue ? "Review" : "Start"} ${formatPassageCitation(nextAssignment)}`, href: trainingLink(`/student/study?mode=${nextAssignmentDue ? "Review&format=Memory" : "Practice"}&assignmentId=${encodeURIComponent(nextAssignment.id)}`, seasonId) }
+    : null;
+  const primaryDeck = startDeck ?? passageDeck;
+  // Starter split by actor: a student with no mission and no assignments gets
+  // one primary slot pointing at their coach (no self-serve starter exists —
+  // none is invented here); an Adult in learner mode gets the self-selected
+  // passage path, which is the existing choosePassages / My assignments
+  // action, so no starter slot is rendered for them.
+  const starterAction = !primaryDeck && !choosePassages && !progress.isPending && me?.kind !== "Adult" && data?.mission.status === "Unavailable" && sortedAssignments.length === 0
+    ? { label: "Ask your coach for your first quest" }
+    : null;
+  // When a mission step (or the starter) owns the primary slot, the assigned
+  // passages demote into the "More ways to practice" disclosure as its first
+  // item; when the next passage IS the primary, its panel stays in place.
+  const passagesDemoted = !!startDeck || !!starterAction;
   const heroXp = data ? { total: data.xp.total, xpIntoLevel: data.xp.xpIntoLevel, xpForNext: data.xp.xpForNext, nextLevelName: nextLevelName(data.xp.level), level: data.xp.level, levelName: data.xp.levelName } : null;
   return <div className="training-dashboard student-home">
     <PlayerCard
@@ -90,7 +117,7 @@ export function StudentHomePage() {
     {(seasons.data?.length ?? 0) > 1 && <label className="training-season-select">Assigned season<Select value={seasonId ?? ""} onChange={event => { setGoalOpen(false); setParams({ seasonId: event.target.value }); }}>{seasons.data?.map(season => <option key={season.id} value={season.id}>{season.name}</option>)}</Select></label>}
     {seasons.isError && <Notice tone="danger">Assigned seasons could not load. <Button variant="secondary" onClick={() => void seasons.refetch()}>Retry seasons</Button></Notice>}
     {today.isPending ? <LoadingState label="Loading your training plan…" /> : today.isError ? <Notice tone="danger">Your training plan could not load. <Button variant="secondary" onClick={() => void today.refetch()}>Try again</Button></Notice> : data && <>
-      {seasonId ? <AssignedPassages seasonId={seasonId} seasonName={data.seasonName} seasonStatus={data.seasonStatus} mastery={progressData?.mastery} /> : <Panel className="training-assigned-passages"><div className="training-panel-title"><h2>Your assigned passages</h2></div><p>Nothing assigned yet. When your coach adds passages, they will show up here.</p></Panel>}
+      {!passagesDemoted && (seasonId ? <AssignedPassages seasonId={seasonId} seasonName={data.seasonName} seasonStatus={data.seasonStatus} mastery={progressData?.mastery} /> : <Panel className="training-assigned-passages"><div className="training-panel-title"><h2>Your assigned passages</h2></div><p>Nothing assigned yet. When your coach adds passages, they will show up here.</p></Panel>)}
       <div className="training-hq-grid">
         <Panel className="training-this-week game-quest-board">
           <div className="training-panel-title"><div className="training-streak-title"><AppIcon name="flame" /><h2>This week</h2></div><Badge tone={todayCredited ? "success" : "neutral"}>{todayCredited ? "Practiced today" : "Not yet today"}</Badge></div>
@@ -123,9 +150,6 @@ export function StudentHomePage() {
             {nextHonor ? <PatchDisplay variant="teaser" title={nextHonor.title} artwork={<HonorArtwork {...honorAsset(nextHonor.key)} size={72} muted />} requirement={nextHonor.scopeLabel} completed={nextHonor.completed} target={nextHonor.target} /> : <p>Keep practicing — your next milestone shows up here when you are close.</p>}
           </section>
         </Panel>
-        <aside className="training-hq-aside">
-          <LeaderboardCard seasonId={seasonId} />
-        </aside>
       </div>
       <TrainingMissionCard
         title={data.mission.status === "Complete" ? "Today’s practice is complete." : available ? "Practice your assigned Scripture." : "Your training assignment"}
@@ -137,11 +161,26 @@ export function StudentHomePage() {
         myAssignmentsHref={!available && me?.kind === "Adult" ? link("/student/assignments") : null}
         updatedTrainingHref={data.seasonStatus === "Active" && data.mission.status === "Invalidated" && action ? study(action.mode, null, true) : null}
         recapHref={completedSessionId ? link(`/student/sessions/${encodeURIComponent(completedSessionId)}/recap`) : null}
-        startDeck={phone ? null : startDeck}
+        startDeck={phone ? null : primaryDeck}
+        starterAction={phone ? null : starterAction}
         simulation={available ? { label: data.format === "Pbe" ? "Start solo timed rehearsal" : "Start rehearsal", href: study("Simulation", null) } : null}
         steps={data.mission.steps}
         nextKind={action?.mode ?? null}
       />
+      <Panel className="more-ways-panel">
+        <details className="more-ways-disclosure" data-testid="more-ways-to-practice">
+          <summary><h2>More ways to practice</h2></summary>
+          {passagesDemoted && seasonId && <AssignedPassages seasonId={seasonId} seasonName={data.seasonName} seasonStatus={data.seasonStatus} mastery={progressData?.mastery} />}
+      {seasonId && (phone ? <>
+        <Panel className="passage-picker passage-picker-trigger" data-testid="passage-picker-trigger">
+          <div className="training-panel-title"><div><h2>Choose a passage to practice</h2><p>Pick a verse — practice starts right away.</p></div></div>
+          <Button onClick={() => setPickerOpen(true)}>Browse passages<AppIcon name="arrow" /></Button>
+        </Panel>
+        {pickerOpen && <TrainingDialog open title="Choose a passage to practice" onClose={() => setPickerOpen(false)} className="passage-picker-dialog">
+          <PassagePicker key={`picker:${seasonId}`} seasonId={seasonId} mastery={progressData?.mastery} difficulty={progressData?.assignments.find(a => a.difficulty)?.difficulty} />
+        </TrainingDialog>}
+      </> : <PassagePicker key={`picker:${seasonId}`} seasonId={seasonId} mastery={progressData?.mastery} difficulty={progressData?.assignments.find(a => a.difficulty)?.difficulty} />)}
+          <LeaderboardCard seasonId={seasonId} />
       {progress.isPending ? <Panel aria-busy="true"><LoadingState label="Loading progress…" /></Panel> : progress.isError ? <Notice tone="danger">Progress could not load. <Button variant="secondary" onClick={() => void progress.refetch()}>Try again</Button></Notice> : progressData && <>
         <Panel data-testid="progress-top-folio">
           <details className="progress-disclosure">
@@ -160,19 +199,14 @@ export function StudentHomePage() {
           </details>
         </Panel>
       </>}
+        </details>
+      </Panel>
       {seasonId && data.format === 'Pbe' && <PbeJourney key={`pbe:${seasonId}`} seasonId={seasonId} preview={false} />}
-      {seasonId && (phone ? <>
-        <Panel className="passage-picker passage-picker-trigger" data-testid="passage-picker-trigger">
-          <div className="training-panel-title"><div><h2>Choose a passage to practice</h2><p>Pick a verse — practice starts right away.</p></div></div>
-          <Button onClick={() => setPickerOpen(true)}>Browse passages<AppIcon name="arrow" /></Button>
-        </Panel>
-        {pickerOpen && <TrainingDialog open title="Choose a passage to practice" onClose={() => setPickerOpen(false)} className="passage-picker-dialog">
-          <PassagePicker key={`picker:${seasonId}`} seasonId={seasonId} mastery={progressData?.mastery} difficulty={progressData?.assignments.find(a => a.difficulty)?.difficulty} />
-        </TrainingDialog>}
-      </> : <PassagePicker key={`picker:${seasonId}`} seasonId={seasonId} mastery={progressData?.mastery} difficulty={progressData?.assignments.find(a => a.difficulty)?.difficulty} />)}
+
       {seasonId && data.format === 'Pbe' && <SeasonCoveragePanel key={`cooperation:${seasonId}`} seasonId={seasonId} audience="student" collapsible />}
       {goalOpen && <WeeklyGoalDialog preferences={data.preferences} onClose={() => setGoalOpen(false)} />}
-      {phone && startDeck && <ActionDock label="Today's practice"><LinkButton data-testid="start-todays-deck" to={startDeck.href}>{startDeck.label}<AppIcon name="arrow" /></LinkButton></ActionDock>}
+      {phone && primaryDeck && <ActionDock label="Today's practice"><LinkButton data-testid="start-todays-deck" to={primaryDeck.href}>{primaryDeck.label}<AppIcon name="arrow" /></LinkButton></ActionDock>}
+      {phone && starterAction && <ActionDock label="Your first quest"><Button disabled data-testid="hq-starter-action">{starterAction.label}</Button></ActionDock>}
     </>}
   </div>;
 }

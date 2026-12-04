@@ -91,6 +91,7 @@ it('captures real payloads for the six club-admin destinations', async () => {
   await grab('coverage', await call(`/seasons/${season.id}/coverage`));
   await grab('students', await call('/students'));
   await grab('engagement', await call('/engagement'));
+  await grab('coach-insights', await call('/coach-insights'));
   await grab('coaches', await call('/coaches'));
   await grab('coach-invitations', await call('/coach-invitations'));
   await grab('coach-options', await raw('/api/v1/auth/coach-options'));

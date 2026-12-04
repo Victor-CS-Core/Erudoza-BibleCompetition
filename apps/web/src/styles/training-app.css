@@ -136,3 +136,14 @@
 /* Long imported season names must wrap within the card at narrow widths. */
 .training-season-card { flex-wrap:wrap; }
 .training-season-card > div { min-width:0; flex:1 1 180px; overflow-wrap:anywhere; }
+
+/* Coach Insights (Task 4): a stacked list, never a wide table — the
+   needs-help filter must work one-handed at phone width with no
+   horizontal scroll. */
+.coach-insights-filters { display: flex; flex-wrap: wrap; gap: var(--er-space-2); margin: var(--er-space-3) 0; }
+.coach-insights-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--er-space-3); }
+.coach-insights-row { border: 1px solid var(--er-border, #ddd); border-radius: 12px; padding: var(--er-space-3); }
+.coach-insights-row-head { display: flex; align-items: center; justify-content: space-between; gap: var(--er-space-2); flex-wrap: wrap; }
+.coach-insights-reason { font-weight: 600; margin: var(--er-space-2) 0 0; }
+.coach-insights-note, .coach-insights-stats { margin: var(--er-space-2) 0 0; }
+.coach-insights-actions { display: flex; flex-wrap: wrap; gap: var(--er-space-2); margin-top: var(--er-space-3); }

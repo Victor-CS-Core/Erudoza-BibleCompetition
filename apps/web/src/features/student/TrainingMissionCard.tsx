@@ -1,5 +1,5 @@
 import { AppIcon } from "../../components/AppIcon";
-import { LinkButton, Notice, Panel, ProgressMeter } from "../../components/ui";
+import { Button, LinkButton, Notice, Panel, ProgressMeter } from "../../components/ui";
 
 export type MissionStepView = {
   kind: string;
@@ -24,6 +24,11 @@ type TrainingMissionCardProps = {
   updatedTrainingHref: string | null;
   recapHref: string | null;
   startDeck: { label: string; href: string } | null;
+  /** Starter state (Task 2): a student with no mission and no assignments has
+   *  exactly one primary slot, and it points at their coach — there is no
+   *  self-serve starter for students, so the action is a disabled primary
+   *  button carrying the instruction, never a fake link. */
+  starterAction: { label: string } | null;
   simulation: { label: string; href: string } | null;
   steps: MissionStepView[];
   /** The next action's mode, for the is-next step dot. */
@@ -37,7 +42,7 @@ type TrainingMissionCardProps = {
  * meter rows on the shared spacing scale. Presentation only — every href,
  * label, and data point is computed by StudentHomePage exactly as before.
  */
-export function TrainingMissionCard({ title, description, scope, reviewDue, notice, choosePassages, myAssignmentsHref, updatedTrainingHref, recapHref, startDeck, simulation, steps, nextKind }: TrainingMissionCardProps) {
+export function TrainingMissionCard({ title, description, scope, reviewDue, notice, choosePassages, myAssignmentsHref, updatedTrainingHref, recapHref, startDeck, starterAction, simulation, steps, nextKind }: TrainingMissionCardProps) {
   return <Panel className="training-mission game-mission-card">
     <div className="training-mission-main">
       <h2>{title}</h2>
@@ -46,15 +51,16 @@ export function TrainingMissionCard({ title, description, scope, reviewDue, noti
       {reviewDue && <div className="game-mission-due">
         <span className="game-mission-due__icon" aria-hidden="true"><AppIcon name="review" /></span>
         <strong className="game-mission-due__count">{reviewDue.count} {reviewDue.count === 1 ? "review" : "reviews"} due</strong>
-        {reviewDue.href && <LinkButton to={reviewDue.href}>Start due reviews</LinkButton>}
+        {reviewDue.href && <LinkButton variant="secondary" to={reviewDue.href}>Start due reviews</LinkButton>}
       </div>}
       {notice && <Notice data-testid="academy-track-unavailable">{notice}</Notice>}
       {choosePassages && <p className="training-mission-choose">Choose your study passages in My assignments.</p>}
       <div className="training-mission-actions">
         {myAssignmentsHref && <LinkButton to={myAssignmentsHref}>My assignments</LinkButton>}
         {updatedTrainingHref && <LinkButton to={updatedTrainingHref}>Start updated training</LinkButton>}
-        {recapHref && <LinkButton to={recapHref}>See today’s recap<AppIcon name="arrow" /></LinkButton>}
+        {recapHref && <LinkButton variant="secondary" to={recapHref}>See today’s recap<AppIcon name="arrow" /></LinkButton>}
         {startDeck && <LinkButton data-testid="start-todays-deck" to={startDeck.href}>{startDeck.label}<AppIcon name="arrow" /></LinkButton>}
+        {starterAction && <Button disabled data-testid="hq-starter-action">{starterAction.label}</Button>}
         {simulation && <LinkButton variant="secondary" data-testid="start-simulation" to={simulation.href}>{simulation.label}</LinkButton>}
       </div>
     </div>

@@ -49,6 +49,7 @@ function route(rawUrl: string): Captured {
     if (rest.endsWith("/coverage")) return payloads.coverage;
     if (rest === "students") return payloads.students;
     if (rest === "engagement") return payloads.engagement;
+    if (rest === "coach-insights") return payloads["coach-insights"];
     if (rest === "coaches") return payloads.coaches;
     if (rest === "coach-invitations") return payloads["coach-invitations"];
     if (rest === "pbe-materials/releases") return payloads["pbe-releases"];
@@ -94,19 +95,22 @@ function expectNoBoundaryError() {
 
 it("Overview (/admin) renders on real payloads", async () => {
   renderPage(<AdminHomePage />);
-  expect(await screen.findByRole("table")).toBeInTheDocument();
-  expect(screen.getByRole("combobox", { name: "Season" })).toHaveValue((payloads.meta.body as { seasonId: string }).seasonId);
-  expect(screen.getByText("Ana Example")).toBeInTheDocument();
-  expect(screen.getByText("Ben Example")).toBeInTheDocument();
+  // Coach Insights (Task 4) replaced the progress table: the real
+  // /coach-insights payload drives the surface, defaulting to Needs help.
+  expect(await screen.findByTestId("coach-insights")).toBeInTheDocument();
+  expect(await screen.findByRole("combobox", { name: "Season" })).toHaveValue((payloads.meta.body as { seasonId: string }).seasonId);
+  expect((await screen.findAllByText("Ana Example")).length).toBeGreaterThan(0);
+  expect(screen.getAllByText("Ben Example").length).toBeGreaterThan(0);
   expectNoBoundaryError();
 });
 
-it("Students (/admin/students) renders directory and engagement on real payloads", async () => {
+it("Students (/admin/students) renders the directory on real payloads (no Engagement tab)", async () => {
   renderPage(<StudentsPage />);
   expect((await screen.findAllByText("Ana Example")).length).toBeGreaterThan(0);
   expect(screen.getAllByText("Ben Example").length).toBeGreaterThan(0);
-  fireEvent.click(screen.getByRole("tab", { name: "Engagement" }));
-  expect(await screen.findByText("65")).toBeInTheDocument(); // Ana's real XP-this-week from the captured engagement row
+  // The Engagement tab was deleted in Task 4 — its ranking lives in Coach
+  // Insights on the Overview (covered by the Overview test above).
+  expect(screen.queryByRole("tab", { name: "Engagement" })).toBeNull();
   expectNoBoundaryError();
 });
 
