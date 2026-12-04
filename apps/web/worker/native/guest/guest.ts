@@ -4,13 +4,16 @@ import { sha256 } from "../auth";
 import { budget } from "../onboarding/limits";
 import { clientIp } from "../onboarding/shared";
 import { ensureSeeded, getPublicSample, listPublicSamples } from "../public/public-questions";
+import { buildDemoSampler } from "./demo-sampler";
 
 /**
- * Bounded guest sessions (Task 3, Combined Plan). A guest gets exactly one
- * thing: the curated public sample question set from
- * ../public/public-questions. There is deliberately NO passage, Memory, or
- * NKJV verse-text response shape on any guest route, and no write route at
- * all — guests write no progress, no XP, nothing. A guest code is NOT an
+ * Bounded guest sessions (Task 3, Combined Plan). A guest gets the curated
+ * public sample question set from ../public/public-questions, plus (Task
+ * 3B) the activity sampler in ./demo-sampler — five study cards generated
+ * from a labelled public-domain KJV demo passage. There is deliberately NO
+ * NKJV passage, Memory, or bank verse-text response shape on any guest
+ * route, and no write route at all — guests write no progress, no XP,
+ * nothing. A guest code is NOT an
  * account session: it lives in GuestSessions (hash only), never in the
  * Sessions table, so the account `authenticate()` rejects it everywhere
  * else (org data, bank, study, team rooms, leaderboard, assignments).
@@ -102,6 +105,13 @@ export async function handleGuest(request: Request, env: Env): Promise<Response 
   if (path === "/api/v1/guest/sessions") {
     if (request.method !== "POST") throw new HttpError(404, "Route not found.");
     return issueGuestSession(request, env);
+  }
+  if (path === "/api/v1/guest/sampler" && request.method === "GET") {
+    // Task 3B activity sampler: one card per study activity type, generated
+    // from the labelled public-domain KJV demo passage (demo-sampler.ts).
+    // Pure generation — this route reads no bank data and writes nothing.
+    await authenticateGuest(request, env);
+    return json(buildDemoSampler());
   }
   if (path === "/api/v1/guest/questions" && request.method === "GET") {
     await authenticateGuest(request, env);

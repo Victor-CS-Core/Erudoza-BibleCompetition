@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button, Input, LinkButton, LoadingState, Notice, PageHeader, Panel } from "../../components/ui";
 import { AppFooter } from "../../components/ui/AppFooter";
-import { fetchGuestQuestions, startGuestSession, type GuestQuestion } from "../../api/guest";
+import { fetchGuestQuestions, fetchGuestSampler, startGuestSession, type GuestQuestion, type GuestSamplerData } from "../../api/guest";
+import { GuestSampler } from "./GuestSampler";
 
 const CODE_KEY = "erudoza.guest.playerCode";
 const EXPIRY_KEY = "erudoza.guest.expiresAt";
@@ -17,8 +18,9 @@ function isCorrect(given: string, accepted: string): boolean {
 type State =
   | { phase: "loading" }
   | { phase: "error"; message: string }
-  | { phase: "ready"; code: string; questions: GuestQuestion[]; index: number; answer: string; feedback: boolean | null }
-  | { phase: "done"; code: string; total: number };
+  | { phase: "ready"; code: string; questions: GuestQuestion[]; sampler: GuestSamplerData | null; index: number; answer: string; feedback: boolean | null }
+  | { phase: "sampler"; code: string; total: number; sampler: GuestSamplerData }
+  | { phase: "done"; code: string; total: number; samplerCompleted: boolean };
 
 export function GuestPage() {
   const [state, setState] = useState<State>({ phase: "loading" });
@@ -47,7 +49,11 @@ export function GuestPage() {
           sessionStorage.setItem(EXPIRY_KEY, session.expiresAt);
           questions = await fetchGuestQuestions(code);
         }
-        if (!cancelled) setState({ phase: "ready", code, questions, index: 0, answer: "", feedback: null });
+        // The activity sampler is a bonus lap after the questions: load it
+        // best-effort, and never let its failure block the sample quest.
+        let sampler: GuestSamplerData | null = null;
+        try { sampler = await fetchGuestSampler(code); } catch { sampler = null; }
+        if (!cancelled) setState({ phase: "ready", code, questions, sampler, index: 0, answer: "", feedback: null });
       } catch {
         if (!cancelled) setState({ phase: "error", message: "Could not start a guest quest. Check your connection and try again." });
       }
@@ -58,7 +64,11 @@ export function GuestPage() {
   const next = () => {
     if (state.phase !== "ready") return;
     if (state.index + 1 >= state.questions.length) {
-      setState({ phase: "done", code: state.code, total: state.questions.length });
+      if (state.sampler && state.sampler.cards.length > 0) {
+        setState({ phase: "sampler", code: state.code, total: state.questions.length, sampler: state.sampler });
+      } else {
+        setState({ phase: "done", code: state.code, total: state.questions.length, samplerCompleted: false });
+      }
     } else {
       setState({ ...state, index: state.index + 1, answer: "", feedback: null });
     }
@@ -94,7 +104,9 @@ export function GuestPage() {
                         : `Not quite — the answer is: ${question.acceptedAnswerText}`}
                     </Notice>
                     <Button data-testid="guest-next" onClick={next}>
-                      {state.index + 1 >= state.questions.length ? "Finish the quest" : "Next question"}
+                      {state.index + 1 >= state.questions.length
+                        ? (state.sampler && state.sampler.cards.length > 0 ? "Try the activity sampler" : "Finish the quest")
+                        : "Next question"}
                     </Button>
                   </>}
               <p className="ds-caption" data-testid="guest-code">Your player code: <strong>{state.code}</strong> — it works for 24 hours, so you can pick this quest back up on this device.</p>
@@ -104,10 +116,13 @@ export function GuestPage() {
         {state.phase === "ready" && state.questions.length === 0 && (
           <Panel><Notice tone="info">No sample questions are ready yet — check back soon.</Notice></Panel>
         )}
+        {state.phase === "sampler" && (
+          <GuestSampler sampler={state.sampler} onFinish={(completed) => setState({ phase: "done", code: state.code, total: state.total, samplerCompleted: completed })} />
+        )}
         {state.phase === "done" && (
           <Panel>
             <h2>Quest complete!</h2>
-            <p>You answered {state.total} sample questions. Ready for the full adventure? Clubs join Erudoza through their coach.</p>
+            <p>You answered {state.total} sample questions{state.samplerCompleted ? " and tried all five activity types" : ""}. Ready for the full adventure? Clubs join Erudoza through their coach.</p>
             <LinkButton to="/signup" data-testid="guest-coach-cta">Create a club</LinkButton>
             <p className="ds-caption">Students: ask your coach to set up your account, then sign in with the account they give you.</p>
           </Panel>

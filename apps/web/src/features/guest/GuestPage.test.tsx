@@ -12,6 +12,22 @@ function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
+const sampler = {
+  passage: {
+    citation: "Psalm 23:1–3",
+    translation: "King James Version (public domain)",
+    label: "Demo passage — King James Version (public domain). Try each activity type; PBE uses the NKJV, which is why full passages stay inside signed-in Erudoza.",
+    verses: [{ citation: "Psalm 23:1", text: "The LORD is my shepherd; I shall not want." }],
+  },
+  cards: [
+    {
+      id: "demo-truefalse", sessionId: "demo", activityType: "TrueFalse", citation: "Psalm 23:1",
+      prompt: "According to Psalm 23:1, is this the beginning of the verse? The LORD is my",
+      tokens: [], sequence: 1, total: 1, choices: null, answerText: "True", hiddenWords: null,
+    },
+  ],
+};
+
 const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input);
   if (url.endsWith("/api/v1/guest/sessions") && init?.method === "POST") {
@@ -20,6 +36,10 @@ const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => 
   if (url.endsWith("/api/v1/guest/questions")) {
     if ((init?.headers as Record<string, string>)?.Authorization !== "Bearer GUEST2345") return jsonResponse({ title: "denied" }, 401);
     return jsonResponse({ questions });
+  }
+  if (url.endsWith("/api/v1/guest/sampler")) {
+    if ((init?.headers as Record<string, string>)?.Authorization !== "Bearer GUEST2345") return jsonResponse({ title: "denied" }, 401);
+    return jsonResponse(sampler);
   }
   throw new Error(`Unexpected fetch ${url}`);
 });
@@ -78,6 +98,50 @@ describe("GuestPage sample quest", () => {
     expect(sessionCalls).toHaveLength(0);
   });
 
+  it("offers the activity sampler after the questions, labelled as a KJV demo", async () => {
+    renderGuest();
+    await screen.findByTestId("guest-question");
+    fireEvent.change(screen.getByTestId("guest-answer"), { target: { value: "Not to defile himself" } });
+    fireEvent.click(screen.getByTestId("guest-check"));
+    fireEvent.click(await screen.findByTestId("guest-next"));
+    await screen.findByText(/How did the four friends look/);
+    fireEvent.change(screen.getByTestId("guest-answer"), { target: { value: "Healthier and better nourished" } });
+    fireEvent.click(screen.getByTestId("guest-check"));
+    fireEvent.click(await screen.findByTestId("guest-next"));
+    expect(await screen.findByTestId("sampler-demo-label")).toHaveTextContent(/Demo passage — King James Version \(public domain\)/);
+  });
+
+  async function answerBothQuestions() {
+    await screen.findByTestId("guest-question");
+    fireEvent.change(screen.getByTestId("guest-answer"), { target: { value: "Not to defile himself" } });
+    fireEvent.click(screen.getByTestId("guest-check"));
+    fireEvent.click(await screen.findByTestId("guest-next"));
+    await screen.findByText(/How did the four friends look/);
+    fireEvent.change(screen.getByTestId("guest-answer"), { target: { value: "Healthier and better nourished" } });
+    fireEvent.click(screen.getByTestId("guest-check"));
+    fireEvent.click(await screen.findByTestId("guest-next"));
+  }
+
+  it("credits the sampler in the finish copy when the guest completes it", async () => {
+    renderGuest();
+    await answerBothQuestions();
+    fireEvent.click(await screen.findByTestId("sampler-start"));
+    fireEvent.click(await screen.findByTestId("true-false-true"));
+    fireEvent.click(screen.getByTestId("sampler-check"));
+    fireEvent.click(await screen.findByTestId("sampler-next"));
+    expect(await screen.findByText(/Quest complete/)).toBeInTheDocument();
+    expect(screen.getByText(/You answered 2 sample questions and tried all five activity types\./)).toBeInTheDocument();
+  });
+
+  it("keeps the questions-only finish copy when the guest skips the sampler", async () => {
+    renderGuest();
+    await answerBothQuestions();
+    fireEvent.click(await screen.findByTestId("sampler-skip"));
+    expect(await screen.findByText(/Quest complete/)).toBeInTheDocument();
+    expect(screen.getByText(/You answered 2 sample questions\. Ready for the full adventure\?/)).toBeInTheDocument();
+    expect(screen.queryByText(/activity types/)).not.toBeInTheDocument();
+  });
+
   it("offers only the existing coach sign-up path at the end of the sample", async () => {
     renderGuest();
     await screen.findByTestId("guest-question");
@@ -88,6 +152,7 @@ describe("GuestPage sample quest", () => {
     fireEvent.change(screen.getByTestId("guest-answer"), { target: { value: "Healthier and better nourished" } });
     fireEvent.click(screen.getByTestId("guest-check"));
     fireEvent.click(await screen.findByTestId("guest-next"));
+    fireEvent.click(await screen.findByTestId("sampler-skip"));
     const cta = await screen.findByTestId("guest-coach-cta");
     expect(cta).toHaveAttribute("href", "/signup");
   });

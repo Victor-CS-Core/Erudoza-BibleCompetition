@@ -110,6 +110,19 @@
 .ds-notice-info { background: var(--er-selected); color: var(--er-ink-navy); }
 .ds-notice-success { background: var(--er-success-surface); color: var(--er-success-ink); }
 .ds-notice-danger { background: var(--er-danger-surface); color: var(--er-stamp-red); }
+/* A notice stacked directly against a panel in plain flow reads as one piled
+   card (user phone feedback, 2026-12-04): give the pair the standard section
+   gap (DESIGN.md: 24px section gaps). Page grids that already space their
+   children with a gap zero it again below, so the separation never doubles —
+   the same precedent as .training-page > .ds-page-header { margin-bottom: 0 }. */
+.ds-notice + .ds-panel, .ds-panel + .ds-notice { margin-top: var(--er-space-6); }
+/* Any NEW gap-managed page-grid container class must be added to the zeroing list below, or notice/panel pairs inside it will double-space. */
+.training-page > .ds-notice + .ds-panel, .training-page > .ds-panel + .ds-notice,
+.practice-page > .ds-notice + .ds-panel, .practice-page > .ds-panel + .ds-notice,
+.practice-editor > .ds-notice + .ds-panel, .practice-editor > .ds-panel + .ds-notice,
+.design-reference > .ds-notice + .ds-panel, .design-reference > .ds-panel + .ds-notice,
+.season-planner > .ds-notice + .ds-panel, .season-planner > .ds-panel + .ds-notice,
+.training-dashboard > .ds-notice + .ds-panel, .training-dashboard > .ds-panel + .ds-notice { margin-top: 0; }
 .ds-choice { display: flex; flex-direction: column; gap: var(--er-space-2); border: 1px solid var(--er-border-strong); border-radius: var(--er-radius-control); padding: var(--er-space-4); background: var(--er-card); cursor: pointer; min-width: 0; }
 .ds-choice:has(input:checked) { border-color: var(--er-teal); background: var(--er-selected); }
 .ds-choice:hover { border-color: var(--er-teal); }

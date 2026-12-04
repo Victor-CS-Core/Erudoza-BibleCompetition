@@ -5,7 +5,7 @@ import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../../api/client";
 import type { ChallengeCard, AttemptResult, Session } from "../../api/types";
 import type { StartTrainingContext } from "../../api/trainingTypes";
-import { Badge, Button, Input, LinkButton, Notice, PageHeader, Panel, Textarea } from "../../components/ui";
+import { Badge, Button, LinkButton, Notice, PageHeader, Panel } from "../../components/ui";
 import { AppIcon } from "../../components/AppIcon";
 import {
   academyActivityName,
@@ -21,7 +21,7 @@ import {
 import "./student.css";
 import { diffWords, type DiffToken } from "./wordDiff";
 import { MissingWordsInput } from './MissingWordsInput';
-import { VerseBuilderInput } from "./VerseBuilderInput";
+import { ChallengeInput } from "./ChallengeInput";
 import { ScriptureReader } from "./ScriptureReader";
 import { RecitationPanel } from "./RecitationPanel";
 import { useProfileIdentity } from "../profile/profile";
@@ -635,93 +635,6 @@ function MemoryStudyPage({initialSaved}:{initialSaved?:ResumedSession}) {
   );
 }
 
-function ChallengeInput({
-  card,
-  answer,
-  chunks,
-  onAnswer,
-  onChunks,
-  locked,
-  allowChoices,
-  feedbackSourceText,
-}: {
-  card: ChallengeCard;
-  answer: string;
-  chunks: number[];
-  onAnswer: (value: string) => void;
-  onChunks: (ids: number[]) => void;
-  locked: boolean;
-  allowChoices: boolean;
-  feedbackSourceText?: string;
-}) {
-  if (card.activityType === "VerseBuilder") {
-    return <VerseBuilderInput tokens={card.tokens} selected={chunks} onChange={onChunks} disabled={locked} feedbackSourceText={feedbackSourceText}/>;
-  }
-
-  if (card.activityType === "TrueFalse") {
-    return (
-      <div className="mt-6 flex flex-wrap gap-3" aria-label="True or false">
-        {["True", "False"].map((choice) => (
-          <Button
-            key={choice}
-            type="button"
-            data-testid={`true-false-${choice.toLowerCase()}`}
-            variant={answer === choice ? "primary" : "secondary"}
-            aria-pressed={answer === choice}
-            onClick={() => onAnswer(choice)}
-            disabled={locked}
-          >
-            {choice}
-          </Button>
-        ))}
-      </div>
-    );
-  }
-
-  if (allowChoices && card.choices && card.choices.length > 0) {
-    return (
-      <fieldset className="mt-6">
-        <legend className="text-sm font-medium">Choose the reference</legend>
-        <div className="mt-3 space-y-2">
-          {card.choices.map((choice) => (
-            <label key={choice} className="student-answer-choice">
-              <Input type="radio" name="reference" value={choice} checked={answer === choice} onChange={() => onAnswer(choice)} disabled={locked} />
-              <span>{choice}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-    );
-  }
-
-  return (
-    <label className="mt-6 block text-sm font-medium">
-      {card.activityType === "WhatComesNext"
-        ? "Type the next verse"
-        : card.activityType === "ReferenceMatch"
-          ? "Type the reference"
-          : "Type your answer"}
-      {card.activityType === "ReferenceMatch" ? <Input
-        data-testid="missing-words-answer"
-        className="mt-2 w-full"
-        value={answer}
-        placeholder="Book chapter:verse"
-        autoComplete="off"
-        onChange={(event) => onAnswer(event.target.value)}
-        disabled={locked}
-      /> : <Textarea
-        data-testid="missing-words-answer"
-        className="mt-2 w-full"
-        rows={card.activityType === "WhatComesNext" ? 4 : 3}
-        value={answer}
-        autoComplete="off"
-        spellCheck={false}
-        onChange={(event) => onAnswer(event.target.value)}
-        disabled={locked}
-      />}
-    </label>
-  );
-}
 
 function readPendingAttempt(sessionId: string, card: ChallengeCard): Parameters<typeof api.submitAttempt>[1] | null {
   try {
