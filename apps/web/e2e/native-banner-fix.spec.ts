@@ -29,7 +29,8 @@ async function gapBetween(page: Page, upperSelector: string, lowerSelector: stri
 
 async function guestShot(page: Page, scheme: "light" | "dark") {
   await page.goto("/guest");
-  await expect(page.getByTestId("guest-question")).toBeVisible();
+  // KRONO-12: the guest panel under the notice is now the sampler card.
+  await expect(page.getByTestId("sampler-activity-name")).toBeVisible();
   await expect(page.getByTestId("guest-notice")).toBeVisible();
   const gap = await gapBetween(page, "[data-testid='guest-notice']", ".public-content .ds-panel");
   expect(gap, `guest notice->panel gap (${scheme})`).toBe(24);
@@ -58,7 +59,7 @@ async function coachEventsShot(page: Page, scheme: "light" | "dark") {
 }
 
 test.describe("light mode", () => {
-  test("guest page: notice separated from question panel by 24px", async ({ page }) => {
+  test("guest page: notice separated from sampler panel by 24px", async ({ page }) => {
     await guestShot(page, "light");
   });
   test("CoachEvents: team-quest banner separated from both panels by 24px", async ({ page }) => {
@@ -68,7 +69,7 @@ test.describe("light mode", () => {
 
 test.describe("dark mode", () => {
   test.use({ colorScheme: "dark" });
-  test("guest page: notice separated from question panel by 24px", async ({ page }) => {
+  test("guest page: notice separated from sampler panel by 24px", async ({ page }) => {
     await guestShot(page, "dark");
   });
   test("CoachEvents: team-quest banner separated from both panels by 24px", async ({ page }) => {

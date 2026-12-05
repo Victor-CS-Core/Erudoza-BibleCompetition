@@ -1,26 +1,19 @@
 // Task 3B (Combined Plan) — guest activity sampler verification at 390px.
-// Runs on the native Miniflare fixture (scripts/e2e-native.mjs), which
-// serves the BUILT app from dist-native. The flow: guest entry -> six seed
-// sample questions -> sampler intro (KJV demo labelling + passage) -> all
-// five activity cards played with the real answers (read back from the
-// sampler endpoint in page context) -> quest-complete panel. Screenshots
-// land in ~/workspace/erudoza-outpolish-plan/task3b-screenshots/.
+// KRONO-12 (2026-12-04): the sampler IS the guest demo now — the six seed
+// sample questions and the sampler intro gate are gone. The flow: guest
+// entry -> FIRST screen is activity card 1 with the KJV demo labelling +
+// passage on the same screen -> all five activity cards played with the
+// real answers (read back from the sampler endpoint in page context) ->
+// quest-complete panel. Runs on the native Miniflare fixture
+// (scripts/e2e-native.mjs), which serves the BUILT app from dist-native.
+// Screenshots land in ~/workspace/ship-guest-demo-rework/screenshots/.
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-const planDir = join(process.cwd(), "..", "..", "..", "erudoza-outpolish-plan");
-const shotDir = join(planDir, "task3b-screenshots");
+const planDir = join(process.cwd(), "..", "..", "..", "ship-guest-demo-rework");
+const shotDir = join(planDir, "screenshots");
 mkdirSync(shotDir, { recursive: true });
-
-const SEED_ANSWERS = [
-  "Not to defile himself",
-  "Healthier and better nourished",
-  "Knowledge and understanding",
-  "In a night vision",
-  "Our God",
-  "God sent His angel and shut their mouths",
-];
 
 interface SamplerCard {
   activityType: string;
@@ -32,18 +25,13 @@ interface SamplerCard {
 
 async function playSamplerFlow(page: Page, scheme: "light" | "dark") {
   await page.goto("/guest");
-  await expect(page.getByTestId("guest-question")).toBeVisible();
-  for (const answer of SEED_ANSWERS) {
-    await page.getByTestId("guest-answer").fill(answer);
-    await page.getByTestId("guest-check").click();
-    await expect(page.getByTestId("guest-feedback")).toBeVisible();
-    await page.getByTestId("guest-next").click();
-  }
-
-  // Sampler intro: the demo labelling must be visible before the first card.
+  // KRONO-12 first screen: an activity card, NOT sample questions — and the
+  // KJV demo labelling + passage share that first screen.
+  await expect(page.getByTestId("sampler-activity-name")).toBeVisible();
+  await expect(page.getByTestId("guest-question")).toHaveCount(0);
   await expect(page.getByTestId("sampler-demo-label")).toContainText(/Demo passage — King James Version \(public domain\)/);
   await expect(page.getByTestId("sampler-passage")).toContainText("The LORD is my shepherd");
-  await page.screenshot({ path: join(shotDir, `sampler-intro-${scheme}-390.png`), fullPage: true });
+  await page.screenshot({ path: join(shotDir, `guest-first-screen-${scheme}-390.png`), fullPage: true });
 
   const sampler = await page.evaluate(async () => {
     const code = sessionStorage.getItem("erudoza.guest.playerCode");
@@ -51,8 +39,6 @@ async function playSamplerFlow(page: Page, scheme: "light" | "dark") {
     return response.json();
   }) as { cards: SamplerCard[] };
   expect(sampler.cards).toHaveLength(5);
-
-  await page.getByTestId("sampler-start").click();
 
   for (const [position, card] of sampler.cards.entries()) {
     await expect(page.getByTestId("sampler-activity-name")).toBeVisible();
@@ -87,14 +73,14 @@ async function playSamplerFlow(page: Page, scheme: "light" | "dark") {
 }
 
 test.describe("light mode", () => {
-  test("guest sampler: intro, five cards, finish", async ({ page }) => {
+  test("guest demo: first screen is card 1, five cards, finish", async ({ page }) => {
     await playSamplerFlow(page, "light");
   });
 });
 
 test.describe("dark mode", () => {
   test.use({ colorScheme: "dark" });
-  test("guest sampler: intro, five cards, finish", async ({ page }) => {
+  test("guest demo: first screen is card 1, five cards, finish", async ({ page }) => {
     await playSamplerFlow(page, "dark");
   });
 });

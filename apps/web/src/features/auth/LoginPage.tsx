@@ -62,7 +62,7 @@ export function LoginPage() {
             <Button data-testid="login-submit" className="training-login-submit" type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in"}<AppIcon name="arrow" /></Button>
           </form>
           <p className="training-login-help">Coaches: <Link to="/signup">Create a club</Link> or <Link to="/forgot-password">reset your password</Link>.<br />Students: ask your coach for help signing in.</p>
-          <p className="training-login-help">New to Erudoza? <Link to="/guest" data-testid="guest-entry">Try as a guest</Link> — a few sample questions, no account needed.</p>
+          <p className="training-login-help">New to Erudoza? <Link to="/guest" data-testid="guest-entry">Try as a guest</Link> — one of each activity type, no account needed.</p>
         </div>
         <AppFooter variant="account" />
       </section>
