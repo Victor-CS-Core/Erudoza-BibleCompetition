@@ -123,6 +123,39 @@
 .design-reference > .ds-notice + .ds-panel, .design-reference > .ds-panel + .ds-notice,
 .season-planner > .ds-notice + .ds-panel, .season-planner > .ds-panel + .ds-notice,
 .training-dashboard > .ds-notice + .ds-panel, .training-dashboard > .ds-panel + .ds-notice { margin-top: 0; }
+/* In-card stack rhythm (user phone feedback, 2026-12-04, KRONO-12): the
+   notice→panel rule above separates cards from each other, but INSIDE a
+   plain-flow panel the stacked form/content elements sat flush — the guest
+   card's answer input touched its Check answer button, label touched input,
+   button touched the caption under it. One shared rule for the direct-child
+   stacks of a panel, covering every in-card adjacency class:
+   label→control (space-2, the label step), control→control,
+   control→button, control→text/notice, notice→button/text and
+   button→button / button→text (space-3, the card-stack step). The arms
+   match specific plain-flow element classes as direct panel children; a
+   generic block after a notice opts in explicitly with .ds-stack (the
+   guest sampler passage). Components with their own rhythm (choice lists,
+   verse builder, segmented rows) are not direct panel children. Scoping
+   note (technical audit): the selectors do not test the panel's own
+   display, so a flex/grid panel whose direct children match an arm in
+   stack order would gain the offset — audited 2026-12-05: no current
+   flex/grid panel (.training-stats, .public-coach, .season-assignment-
+   save, scoreboard, wiki aside, menus) has matching children. */
+.ds-panel > label + :is(.ds-input, .ds-select, .ds-textarea),
+.ds-panel > legend + :is(.ds-input, .ds-select, .ds-textarea) { margin-top: var(--er-space-2); }
+.ds-panel > :is(.ds-input, .ds-select, .ds-textarea) + :is(.ds-input, .ds-select, .ds-textarea, .ds-button, p, .ds-notice),
+.ds-panel > .ds-notice + :is(.ds-button, p, .ds-stack),
+.ds-panel > p + :is(.ds-notice, .ds-input, .ds-select, .ds-textarea),
+.ds-panel > .ds-button + :is(.ds-button, p, .ds-notice) { margin-top: var(--er-space-3); }
+/* A caption that follows a panel (e.g. the guest player-code line under the
+   demo panel) gets the same stack step instead of sitting flush on the
+   panel's bottom border. */
+.ds-panel + .ds-caption { margin-top: var(--er-space-3); }
+/* Button row: side-by-side actions are separated by the stack step
+   horizontally too, and keep it when they wrap — plain inline buttons only
+   had the collapsed whitespace between them, which rendered as touching. */
+.ds-button-row { display: flex; flex-wrap: wrap; gap: var(--er-space-3); }
+.ds-panel > .ds-button-row { margin-top: var(--er-space-3); }
 .ds-choice { display: flex; flex-direction: column; gap: var(--er-space-2); border: 1px solid var(--er-border-strong); border-radius: var(--er-radius-control); padding: var(--er-space-4); background: var(--er-card); cursor: pointer; min-width: 0; }
 .ds-choice:has(input:checked) { border-color: var(--er-teal); background: var(--er-selected); }
 .ds-choice:hover { border-color: var(--er-teal); }

@@ -56,15 +56,17 @@ const sampler: GuestSamplerData = {
 };
 
 describe("GuestSampler", () => {
-  it("shows the demo labelling and the KJV passage before the first sampler card", () => {
+  it("starts on the first activity card, with the demo labelling and KJV passage on the same screen", () => {
     render(<GuestSampler sampler={sampler} onFinish={vi.fn()} />);
     expect(screen.getByTestId("sampler-demo-label")).toHaveTextContent(/Demo passage — King James Version \(public domain\)/);
     expect(screen.getByTestId("sampler-demo-label")).toHaveTextContent(/PBE uses the NKJV/);
     expect(screen.getByTestId("sampler-passage")).toHaveTextContent("The LORD is my shepherd; I shall not want.");
-    expect(screen.queryByTestId("sampler-check")).not.toBeInTheDocument();
+    // No intro gate (KRONO-12): the first activity card is already playable.
+    expect(screen.getByTestId("sampler-check")).toBeInTheDocument();
+    expect(screen.getByTestId("sampler-activity-name")).toHaveTextContent("Fill in the Blank");
   });
 
-  it("lets the guest skip the sampler from the intro", () => {
+  it("lets the guest skip the sampler from the first card", () => {
     const onFinish = vi.fn();
     render(<GuestSampler sampler={sampler} onFinish={onFinish} />);
     fireEvent.click(screen.getByTestId("sampler-skip"));
@@ -75,17 +77,22 @@ describe("GuestSampler", () => {
   it("plays one card of each activity type, checking on the spot, then finishes", async () => {
     const onFinish = vi.fn();
     render(<GuestSampler sampler={sampler} onFinish={onFinish} />);
-    fireEvent.click(screen.getByTestId("sampler-start"));
 
     // 1 — Fill in the Blank (MissingWordsInput)
     expect(await screen.findByTestId("sampler-activity-name")).toHaveTextContent("Fill in the Blank");
     fireEvent.change(screen.getByLabelText(/Blank 1 of 1/), { target: { value: "shepherd" } });
     fireEvent.click(screen.getByTestId("sampler-check"));
     expect(await screen.findByTestId("sampler-feedback")).toHaveTextContent(/that's it/i);
+    // Skip stays available after checking, not only before it.
+    expect(screen.getByTestId("sampler-skip")).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("sampler-next"));
 
     // 2 — Verse Builder (VerseBuilderInput via ChallengeInput)
     expect(await screen.findByTestId("sampler-activity-name")).toHaveTextContent("Verse Builder");
+    // The KJV label + full passage show on card 1 only — later cards go
+    // straight to the activity (product audit: repeated preamble = friction).
+    expect(screen.queryByTestId("sampler-demo-label")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sampler-passage")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add The LORD is my shepherd;" }));
     fireEvent.click(screen.getByRole("button", { name: "Add I shall not want." }));
     fireEvent.click(screen.getByTestId("sampler-check"));
@@ -118,7 +125,6 @@ describe("GuestSampler", () => {
 
   it("shows the right answer when a sampler answer misses", async () => {
     render(<GuestSampler sampler={sampler} onFinish={vi.fn()} />);
-    fireEvent.click(screen.getByTestId("sampler-start"));
     expect(await screen.findByTestId("sampler-activity-name")).toHaveTextContent("Fill in the Blank");
     fireEvent.change(screen.getByLabelText(/Blank 1 of 1/), { target: { value: "pastor" } });
     fireEvent.click(screen.getByTestId("sampler-check"));

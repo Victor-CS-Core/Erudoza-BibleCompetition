@@ -1,8 +1,11 @@
 import { apiUrl } from "./url";
 
-/** Bounded guest access (Task 3): sample questions only. The player code is
- *  a guest credential, never an account session — it is sent as a Bearer
- *  token to the guest endpoints only and is never stored in a cookie. */
+/** Bounded guest access: the player code is a guest credential, never an
+ *  account session — it is sent as a Bearer token to the guest endpoints
+ *  only and is never stored in a cookie. Since KRONO-12 the guest demo is
+ *  the activity sampler below; fetchGuestQuestions is retained deliberately
+ *  for the still-live /guest/questions compatibility endpoint (the guest
+ *  page no longer calls it). */
 export interface GuestQuestion {
   id: string;
   book: string;
