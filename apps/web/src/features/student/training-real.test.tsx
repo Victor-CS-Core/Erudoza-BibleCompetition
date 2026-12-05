@@ -23,7 +23,9 @@ const study = studyFixture as unknown as Record<string, Captured>;
 const profile = profileFixture as unknown as Record<string, Captured>;
 const seasonId = (study.progress.body as unknown as { seasonId: string }).seasonId;
 const honors = training.honors.body as unknown as { key: string; title: string; completed: number; target: number }[];
-const progressed = honors.find(h => h.completed > 0)!;
+// An in-progress milestone (completed honors render as earned patches, not
+// as x / y progress, so a finished one cannot stand in for this check).
+const progressed = honors.find(h => h.completed > 0 && h.completed < h.target)!;
 const journeyChapter = (training.journey.body as unknown as { chapters: { passages: { title: string }[] }[] }).chapters[0];
 
 vi.mock("../../auth/AuthContext", () => ({

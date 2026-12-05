@@ -5,50 +5,50 @@
       "seasonId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
       "seasonName": "Synthetic study",
       "seasonStatus": "Active",
-      "localDate": "2026-11-25",
+      "localDate": "2026-12-05",
       "preferences": {
         "timeZone": "UTC",
         "weeklyTarget": 5,
         "pending": null
       },
       "week": {
-        "weekStartLocalDate": "2026-11-23",
+        "weekStartLocalDate": "2026-11-30",
         "timeZone": "UTC",
         "target": 5,
-        "completedDays": 0,
+        "completedDays": 1,
         "days": [
           {
-            "localDate": "2026-11-23",
+            "localDate": "2026-11-30",
             "credited": false,
             "isToday": false
           },
           {
-            "localDate": "2026-11-24",
+            "localDate": "2026-12-01",
             "credited": false,
             "isToday": false
           },
           {
-            "localDate": "2026-11-25",
+            "localDate": "2026-12-02",
             "credited": false,
+            "isToday": false
+          },
+          {
+            "localDate": "2026-12-03",
+            "credited": false,
+            "isToday": false
+          },
+          {
+            "localDate": "2026-12-04",
+            "credited": false,
+            "isToday": false
+          },
+          {
+            "localDate": "2026-12-05",
+            "credited": true,
             "isToday": true
           },
           {
-            "localDate": "2026-11-26",
-            "credited": false,
-            "isToday": false
-          },
-          {
-            "localDate": "2026-11-27",
-            "credited": false,
-            "isToday": false
-          },
-          {
-            "localDate": "2026-11-28",
-            "credited": false,
-            "isToday": false
-          },
-          {
-            "localDate": "2026-11-29",
+            "localDate": "2026-12-06",
             "credited": false,
             "isToday": false
           }
@@ -117,11 +117,11 @@
           "key": "full-coverage",
           "ruleVersion": "training-v1",
           "title": "Full Coverage",
-          "completed": 1,
+          "completed": 3,
           "target": 3,
-          "earnedAtUtc": null,
-          "scopeLabel": "Assigned scope",
-          "evidenceSessionId": null
+          "earnedAtUtc": "2026-12-05T17:11:23.750Z",
+          "scopeLabel": "Assigned scope (3 passages)",
+          "evidenceSessionId": "08c584e2-f852-46c3-b488-ab51ad88d622"
         },
         {
           "key": "steady-study",
@@ -147,7 +147,7 @@
           "key": "streak-7",
           "ruleVersion": "training-v1",
           "title": "Week Streak",
-          "completed": 0,
+          "completed": 1,
           "target": 7,
           "earnedAtUtc": null,
           "scopeLabel": "Assigned scope",
@@ -157,7 +157,7 @@
           "key": "streak-14",
           "ruleVersion": "training-v1",
           "title": "Fortnight Streak",
-          "completed": 0,
+          "completed": 1,
           "target": 14,
           "earnedAtUtc": null,
           "scopeLabel": "Assigned scope",
@@ -167,7 +167,7 @@
           "key": "streak-30",
           "ruleVersion": "training-v1",
           "title": "Month Streak",
-          "completed": 0,
+          "completed": 1,
           "target": 30,
           "earnedAtUtc": null,
           "scopeLabel": "Assigned scope",
@@ -175,29 +175,20 @@
         }
       ],
       "xp": {
-        "total": 60,
-        "level": 1,
-        "levelName": "Seedling",
-        "xpIntoLevel": 60,
-        "xpForNext": 40
+        "total": 330,
+        "level": 3,
+        "levelName": "Reader",
+        "xpIntoLevel": 80,
+        "xpForNext": 170
       },
       "quests": [
-        {
-          "key": "sharpshooter",
-          "title": "Sharpshooter",
-          "description": "Score 90% or better in one Practice session",
-          "target": 1,
-          "progress": 1,
-          "completed": true,
-          "xpReward": 25
-        },
         {
           "key": "marathon",
           "title": "Marathon",
           "description": "Finish a whole practice session",
           "target": 1,
-          "progress": 0,
-          "completed": false,
+          "progress": 1,
+          "completed": true,
           "xpReward": 25
         },
         {
@@ -208,12 +199,21 @@
           "progress": 1,
           "completed": true,
           "xpReward": 25
+        },
+        {
+          "key": "comeback",
+          "title": "Comeback",
+          "description": "Practice 3 of your weakest passages",
+          "target": 3,
+          "progress": 3,
+          "completed": true,
+          "xpReward": 25
         }
       ],
       "streak": {
-        "current": 0,
-        "best": 0,
-        "state": "none"
+        "current": 1,
+        "best": 1,
+        "state": "active"
       },
       "streakNudge": false
     }
@@ -255,11 +255,11 @@
         "key": "full-coverage",
         "ruleVersion": "training-v1",
         "title": "Full Coverage",
-        "completed": 1,
+        "completed": 3,
         "target": 3,
-        "earnedAtUtc": null,
-        "scopeLabel": "Assigned scope",
-        "evidenceSessionId": null
+        "earnedAtUtc": "2026-12-05T17:11:23.750Z",
+        "scopeLabel": "Assigned scope (3 passages)",
+        "evidenceSessionId": "08c584e2-f852-46c3-b488-ab51ad88d622"
       },
       {
         "key": "steady-study",
@@ -285,7 +285,7 @@
         "key": "streak-7",
         "ruleVersion": "training-v1",
         "title": "Week Streak",
-        "completed": 0,
+        "completed": 1,
         "target": 7,
         "earnedAtUtc": null,
         "scopeLabel": "Assigned scope",
@@ -295,7 +295,7 @@
         "key": "streak-14",
         "ruleVersion": "training-v1",
         "title": "Fortnight Streak",
-        "completed": 0,
+        "completed": 1,
         "target": 14,
         "earnedAtUtc": null,
         "scopeLabel": "Assigned scope",
@@ -305,7 +305,7 @@
         "key": "streak-30",
         "ruleVersion": "training-v1",
         "title": "Month Streak",
-        "completed": 0,
+        "completed": 1,
         "target": 30,
         "earnedAtUtc": null,
         "scopeLabel": "Assigned scope",
@@ -325,36 +325,36 @@
           "chapter": 1,
           "scopeLabel": "Assigned scope",
           "eligibleCount": 3,
-          "seenCount": 1,
+          "seenCount": 3,
           "strongCount": 0,
           "passages": [
             {
               "knowledgeUnitId": "dddddddd-dddd-4ddd-8ddd-000000000001",
               "title": "Genesis 1:1",
-              "level": "Unseen",
-              "algorithmVersion": "Unknown",
+              "level": "Review",
+              "algorithmVersion": "v3-partial-credit",
               "skills": {
-                "exactWording": 0,
-                "recognition": 0,
+                "exactWording": 36,
+                "recognition": 30,
                 "reference": 0,
-                "sequence": 0,
+                "sequence": 18,
                 "factualRecall": 0
               },
-              "dueAtUtc": null
+              "dueAtUtc": "2026-12-12T17:11:24.011Z"
             },
             {
               "knowledgeUnitId": "dddddddd-dddd-4ddd-8ddd-000000000002",
               "title": "Genesis 1:2",
-              "level": "Unseen",
-              "algorithmVersion": "Unknown",
+              "level": "Review",
+              "algorithmVersion": "v3-partial-credit",
               "skills": {
                 "exactWording": 0,
-                "recognition": 0,
+                "recognition": 20,
                 "reference": 0,
-                "sequence": 0,
+                "sequence": 18,
                 "factualRecall": 0
               },
-              "dueAtUtc": null
+              "dueAtUtc": "2026-12-08T17:11:24.085Z"
             },
             {
               "knowledgeUnitId": "dddddddd-dddd-4ddd-8ddd-000000000003",
@@ -362,13 +362,13 @@
               "level": "Review",
               "algorithmVersion": "v3-partial-credit",
               "skills": {
-                "exactWording": 18,
-                "recognition": 10,
+                "exactWording": 0,
+                "recognition": 30,
                 "reference": 0,
-                "sequence": 0,
+                "sequence": 18,
                 "factualRecall": 0
               },
-              "dueAtUtc": "2026-11-26T06:24:26.883Z"
+              "dueAtUtc": "2026-12-12T17:11:23.878Z"
             }
           ]
         }
@@ -459,7 +459,7 @@
       "pending": {
         "weeklyTarget": 4,
         "timeZone": "America/New_York",
-        "effectiveAtUtc": "2026-11-30T00:00:00.000Z"
+        "effectiveAtUtc": "2026-12-07T00:00:00.000Z"
       }
     }
   }

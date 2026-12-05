@@ -1,7 +1,8 @@
 import type { RequestContext } from '../types';
 import { HttpError, requiredString } from '../types';
 import type { D1PreparedStatement } from '@cloudflare/workers-types';
-import { builtInContentSql, scopeEntriesSql } from './library-access';
+import { builtInContentSql, LIBRARY_ORG, scopeEntriesSql } from './library-access';
+import { onScopeSourcesInvalidated } from '../scope-cache-invalidation';
 import type { LibraryChapter } from './library';
 import type { Stored } from '../store';
 export interface Range {
@@ -159,21 +160,44 @@ export async function validatePackRanges(ctx: RequestContext, entries: PackScope
 }
 /** Per-isolate cache of scopeSources() results. A season's scope sources are
  *  identical for every student, so one entry serves the whole cohort. The key
- *  folds in the scope revision plus every selected pack's revision, so scope or
- *  pack edits invalidate. This removes the up-to-5000 source-row re-read behind
- *  every study card, progress view, and Training HQ load when nothing changed.
- *  Bounded to keep isolate memory in check. */
+ *  folds in the scope revision, every selected pack's revision and gate
+ *  fields, and a fingerprint of each mutable pack's source set (built in
+ *  cachedScopeSources below), so scope, pack, or source edits invalidate.
+ *  Store writes to source/pack records also clear the cache outright. This
+ *  removes the up-to-5000 source-row re-read behind every study card,
+ *  progress view, and Training HQ load when nothing changed. Bounded to
+ *  keep isolate memory in check. */
 const scopeSourcesCache = new Map<string, { key: string; sources: Source[] }>();
 const SCOPE_SOURCES_CACHE_MAX = 10;
 /** Test hook: clear the per-isolate scope-sources cache. */
 export function clearScopeSourcesCache() { scopeSourcesCache.clear(); }
+onScopeSourcesInvalidated(clearScopeSourcesCache);
 
 async function cachedScopeSources(ctx: RequestContext, seasonId: string, scope: Stored<Scope>): Promise<Source[]> {
     const packs = scopePacks(scope.value);
     if (!packs.length) return [];
     const ids = [...new Set(packs.map(p => p.contentPackId))];
-    const packRows = await ctx.store.getMany<Pack>('pack', ids, ctx.orgId);
-    const key = [`scope:${scope.revision}`, ...packRows.map(r => `pack:${r.value.id}:${r.revision}`).sort()].join('|');
+    // The cache key must capture what scopeSources() reads that can change
+    // without moving the scope revision: each pack's gate fields (active +
+    // licensing — a pack whose license no longer allows use must stop
+    // serving at once, however the row was written; bulk writers and
+    // in-place updates do not always move the pack revision), plus a
+    // fingerprint of each ORG pack's source set (count + max revision) so
+    // source additions and revision-moving edits invalidate too. Built-in
+    // library packs are content-addressed and immutable at runtime (a new
+    // content identity is a new pack id), so they skip the fingerprint —
+    // counting ~31k library sources behind every study request would
+    // defeat the cache. All of it rides on the ONE statement that already
+    // fetched the pack rows: the fingerprint is an indexed aggregate
+    // subquery per pack row (Records_owner), never a table scan and never
+    // an extra statement — the study budget guards count statements.
+    // Residual, accepted: a raw-SQL in-place edit of a source's DATA that
+    // moves neither its count nor its revision is invisible to the key;
+    // every app write path is covered (store writes bump revision or
+    // change count, and also invalidate the cache outright — see
+    // scope-cache-invalidation.ts).
+    const packRows = await ctx.env.DB.prepare(`SELECT p.data AS data, p.revision AS revision, CASE WHEN p.org_id='${LIBRARY_ORG}' AND json_extract(p.data,'$.isBuiltIn')=1 THEN 'builtin' ELSE (SELECT json_object('n', COUNT(*), 'm', COALESCE(MAX(s.revision),0)) FROM Records s INDEXED BY Records_owner WHERE s.kind='source' AND s.owner_id=p.id AND (s.org_id=p.org_id OR ${builtInContentSql('s')})) END AS src FROM Records p WHERE p.kind='pack' AND p.id IN (SELECT value FROM json_each(?)) AND (p.org_id=? OR ${builtInContentSql('p')})`).bind(JSON.stringify(ids), ctx.orgId).all<{ data: string; revision: number; src: string }>();
+    const key = [`scope:${scope.revision}`, ...packRows.results.map(r => { const pack = JSON.parse(r.data) as Pack; const srcPart = r.src === 'builtin' ? 'builtin' : (() => { const src = JSON.parse(typeof r.src === 'string' ? r.src : JSON.stringify(r.src ?? { n: 0, m: 0 })) as { n: number; m: number }; return `src${src.n}.${src.m}`; })(); return `pack:${pack.id}:${r.revision}:${pack.isActive ? 1 : 0}:${String(pack.licensingStatus ?? '').toLowerCase()}:${srcPart}`; })].sort().join('|');
     const cacheKey = `${ctx.orgId}:${seasonId}`;
     const hit = scopeSourcesCache.get(cacheKey);
     if (hit && hit.key === key) return hit.sources;

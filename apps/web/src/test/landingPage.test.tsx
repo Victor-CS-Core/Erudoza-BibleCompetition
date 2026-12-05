@@ -1,6 +1,12 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { vi } from "vitest";
 import { LandingPage } from "../features/marketing/LandingPage";
+
+// The landing page reads useAuth to offer "Back to workspace" to a
+// signed-in visitor; these tests cover the signed-out view, matching the
+// codebase pattern of mocking the auth hook per file.
+vi.mock("../auth/AuthContext", () => ({ useAuth: () => ({ me: null }) }));
 
 function renderLanding() {
   return render(

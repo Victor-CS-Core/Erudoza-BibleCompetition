@@ -27,7 +27,12 @@ export class PracticeReports extends DurableObject<Env>{
   if(maintenanceOffline(this.env))throw new Error('Offline maintenance.');
   this.bindScope(input);if(!Array.isArray(input.nodes)||!input.nodes.length||input.nodes.length>ROOM_STAGE_NODES)throw new Error('Invalid history stage.');
   for(const n of input.nodes)await parseNode(n.hash,n.data);
-  await this.env.DB.batch(input.nodes.map(n=>this.env.DB.prepare('INSERT INTO PracticeRoomComponents(org_id,season_id,room_id,hash,data) VALUES(?,?,?,?,?) ON CONFLICT(org_id,season_id,room_id,hash) DO UPDATE SET data=CASE WHEN PracticeRoomComponents.data=excluded.data THEN PracticeRoomComponents.data ELSE NULL END').bind(input.orgId,input.seasonId,input.id,n.hash,n.data)));
+  // One statement for the whole stage, however many nodes it carries: a
+  // per-node statement per component made a full90 room's projection cost
+  // ~1 D1 statement per question on the request that triggered it. The
+  // json_each form (same idiom as honors.ts) keeps the conflict semantics:
+  // identical data is kept, differing data poisons the row to NULL.
+  await this.env.DB.prepare("INSERT INTO PracticeRoomComponents(org_id,season_id,room_id,hash,data) SELECT ?,?,?,json_extract(value,'$.hash'),json_extract(value,'$.data') FROM json_each(?) WHERE true ON CONFLICT(org_id,season_id,room_id,hash) DO UPDATE SET data=CASE WHEN PracticeRoomComponents.data=excluded.data THEN PracticeRoomComponents.data ELSE NULL END").bind(input.orgId,input.seasonId,input.id,JSON.stringify(input.nodes)).run();
   return json({acknowledged:input.nodes.map(n=>n.hash)});
  }
  private async verify(input:Publication):Promise<boolean>{
