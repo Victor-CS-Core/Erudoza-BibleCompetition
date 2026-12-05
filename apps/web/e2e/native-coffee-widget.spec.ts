@@ -47,6 +47,10 @@ async function installFixtures(page: Page, blocked = false, delay?: Promise<void
     if (request.method() === "GET" && pathname === "/api/v1/progress/me/today") return route.fulfill({ json: todayFixture({ seasonId: null, seasonStatus: "None", mission: { id: null, revision: null, status: "Unavailable", scopeVersion: null, explanation: null, steps: [] }, nextAction: null }) });
     if (request.method() === "GET" && pathname === "/api/v1/progress/me") return route.fulfill({ json: emptyProgress });
     if (request.method() === "GET" && ["/api/v1/progress/me/seasons", "/api/v1/organizations/coffee-test-org/seasons", "/api/v1/organizations/coffee-test-org/students"].includes(pathname)) return route.fulfill({ json: [] });
+    if (request.method() === "GET" && pathname === "/api/v1/profile/me/notifications") return route.fulfill({ json: { notifications: [], unreadCount: 0 } });
+    if (request.method() === "GET" && pathname === "/api/v1/organizations/coffee-test-org/coach-insights") return route.fulfill({ json: [] });
+    if (request.method() === "GET" && pathname === "/api/v1/organizations/coffee-test-org/practice/bootstrap") return route.fulfill({ json: { enabled: false, seasons: [], players: [], rooms: [], invitations: [], achievements: [], questions: [] } });
+    if (request.method() === "GET" && pathname === "/api/v1/organizations/coffee-test-org/leaderboard") return route.fulfill({ json: { weekStartLocalDate: "2026-12-01", entries: [], me: null } });
     calls.unexpectedApi.push(`${request.method()} ${pathname}`);
     return route.fulfill({ status: 500, json: { title: "Unexpected test API request" } });
   });
@@ -74,6 +78,13 @@ async function signOut(page: Page) {
 }
 
 async function assertWithinViewport(page: Page, locator: Locator) {
+  // Measure the settled geometry, not a mid-animation frame: the phone
+  // bottom sheet rises 16px on entry (er-sheet-rise), and a bounding box
+  // sampled during those 180ms reads up to 16px past the viewport bottom
+  // even though the resting sheet fits exactly.
+  await locator.evaluate(async (el) => {
+    await Promise.all(el.getAnimations().map(animation => animation.finished.catch(() => undefined)));
+  }).catch(() => undefined);
   const box = await locator.boundingBox();
   expect(box).not.toBeNull();
   const viewport = page.viewportSize()!;
@@ -142,7 +153,7 @@ test("coach navigation keeps a single widget, command dialogs suspend it, and st
   await expect(command).toBeHidden();
   await expect(popup(page)).toBeVisible();
   await close(page).click();
-  await page.getByRole("button", { name: "Search sections, students, or actions", exact: true }).click();
+  await page.getByRole("button", { name: "Search sections or actions", exact: true }).click();
   await expect(command).toBeVisible();
   await expect(page.locator("#bmc-wbtn")).toBeHidden();
   await expect(popup(page)).toBeHidden();
@@ -151,6 +162,11 @@ test("coach navigation keeps a single widget, command dialogs suspend it, and st
   await expect(launcher(page)).toBeVisible();
   await page.getByTestId("coach-tab-students").click();
   await expect(page).toHaveURL(/\/admin\/students$/);
+  // Let the students route finish mounting before navigating away: a
+  // brand-link click that lands while the router still has the students
+  // navigation in flight replaces that history entry instead of pushing,
+  // and Back then has no students entry to return to.
+  await expect(page.getByRole("heading", { name: "Students", exact: true })).toBeVisible();
   await expect(launcher(page)).toBeVisible();
   await page.getByRole("link", { name: "Erudoza home", exact: true }).click();
   await expect(page).toHaveURL(/\/admin$/);
@@ -165,7 +181,7 @@ test("coach navigation keeps a single widget, command dialogs suspend it, and st
   await expect(page.locator("#root")).toHaveJSProperty("inert", false);
   await signOut(page);
   await signIn(page, "student");
-  await expect(page.getByRole("heading", { name: "Training HQ", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Welcome to your PBE training HQ", exact: true })).toBeVisible();
   await expect(page.locator("#bmc-wbtn")).toBeHidden();
   await expect(popup(page)).toBeHidden();
   expect(calls).toEqual({ scripts: 1, frames: 1, unexpectedApi: [] });

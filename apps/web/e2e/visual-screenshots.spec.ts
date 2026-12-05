@@ -65,16 +65,42 @@ test("coach pages, incl. character 2D/3D toggle", async ({ page }, info) => {
   await captureAuthed(page, info, "coach-practice", "/admin/practice");
 
   // Character panel: still 2D render, then the animated 3D preview in place.
+  // The creator lives on the profile page's Character tab; the page itself
+  // opens on the Profile tab, which has no canvas.
   await page.goto("/admin/profile");
   await page.waitForLoadState("networkidle");
+  await page.getByRole("navigation", { name: "Profile pages" }).getByRole("button", { name: "Character", exact: true }).click();
   const canvas = page.locator(".character-canvas").first();
   await expect(canvas).toHaveAttribute("data-ready", "true");
   await checkNoOverflow(page, "/admin/profile", info);
+  // Note: on phone widths this 2D shot shows the profile page WITHOUT the
+  // inline character stage (hidden by design, see below) — the phone's
+  // character evidence is the sash strip in this shot plus the fullscreen
+  // 3D shot that follows.
   await page.screenshot({ path: outDir(info, "coach-profile-character-2d"), fullPage: true });
-  await page.getByRole("group", { name: "Preview style" }).getByRole("button", { name: "3D", exact: true }).click();
-  await expect(canvas).toHaveAttribute("data-ready", "true");
+  // The 2D/3D toggle sits in the inline character panel on wide screens.
+  // On phones that panel is display:none by design (profile.css: the
+  // stage's phone home is the sash-strip header), and the same toggle
+  // lives in the fullscreen character view instead — use whichever
+  // surface the current width actually offers, and assert readiness on
+  // THAT surface's canvas (the hidden inline canvas is .first() in DOM
+  // order and would pass without the visible view rendering).
+  const inlineToggle = page.getByRole("group", { name: "Preview style" }).getByRole("button", { name: "3D", exact: true });
+  let threeDCanvas = canvas;
+  if (await inlineToggle.count()) {
+    await inlineToggle.click();
+  } else {
+    await page.getByRole("button", { name: "View your character fullscreen" }).click();
+    await page.getByRole("group", { name: "Preview style" }).getByRole("button", { name: "3D", exact: true }).click();
+    threeDCanvas = page.getByRole("dialog", { name: "Character fullscreen preview" }).locator(".character-canvas");
+  }
+  await expect(threeDCanvas).toHaveAttribute("data-ready", "true");
   await page.waitForTimeout(800); // let the idle animation advance a few frames
   await page.screenshot({ path: outDir(info, "coach-profile-character-3d"), fullPage: true });
+  // The phone path ends inside the fullscreen preview, whose overlay
+  // covers the page (including the Account menu logout needs) — close it.
+  const closeFullscreen = page.getByRole("button", { name: "Close fullscreen preview" });
+  if (await closeFullscreen.count()) await closeFullscreen.click();
   await logout(page);
 });
 
@@ -83,8 +109,13 @@ test("student pages", async ({ page }, info) => {
   await captureAuthed(page, info, "student-hq", "/student");
   await page.goto("/student/profile");
   await page.waitForLoadState("networkidle");
+  await page.getByRole("navigation", { name: "Profile pages" }).getByRole("button", { name: "Character", exact: true }).click();
   await expect(page.locator(".character-canvas").first()).toHaveAttribute("data-ready", "true");
   await checkNoOverflow(page, "/student/profile", info);
+  // Same phone note as the coach shot: at <=760px the inline character
+  // panel is display:none by design, so on phone widths this shot shows
+  // the profile page and sash strip, not the (still-rendering, asserted
+  // above) inline stage.
   await page.screenshot({ path: outDir(info, "student-profile"), fullPage: true });
   await logout(page);
 });

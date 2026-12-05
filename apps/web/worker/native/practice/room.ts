@@ -118,7 +118,7 @@ const stored=JSON.parse(row.data),r=isRoomManifest(stored)?await this.codec.deco
   if(r.status==="Lobby"){r.status="Abandoned";r.phaseEndsAt=null;r.revision++;await this.save(r);await this.arm(r);this.broadcast();await this.projectSafely();}
   return json({abandoned:r.status==="Abandoned",status:r.status});
  }
- private closeUserSockets(userId:string){if(!userId)return;for(const socket of this.ctx.getWebSockets()){try{if((socket.deserializeAttachment() as {userId?:string})?.userId===userId)socket.close(1008,"Room access ended");}catch{}}}
+ private closeUserSockets(userId:string){if(!userId)return;for(const socket of this.ctx.getWebSockets()){try{if((socket.deserializeAttachment() as {userId?:string})?.userId===userId)socket.close(1008,"Room access ended");}catch{/* skip this socket: an attachment that cannot be read is not this user's, and a close that throws is a socket already gone */}}}
  async fetch(request:Request):Promise<Response>{
   // Internal storage wipe issued by season deletion via this object's stub.
   // External routing never produces a bare /wipe path, so this is reachable
