@@ -1,6 +1,7 @@
 import type { D1Database, D1PreparedStatement } from "@cloudflare/workers-types";
 import { HttpError } from "./types";
 import { builtInContentSql } from "./application/library-access";
+import { invalidateScopeSources } from "./scope-cache-invalidation";
 export interface Stored<T> { value: T; revision: number }
 export interface Scope { seasonId?: string; ownerId?: string; limit?: number; after?: string }
 export class Store {
@@ -32,12 +33,13 @@ export class Store {
   insertion(kind: string, id: string, org: string, value: unknown, scope: Scope = {}): D1PreparedStatement {
     return this.db.prepare("INSERT INTO Records(kind,id,org_id,season_id,owner_id,data,revision) VALUES(?,?,?,?,?,?,1)").bind(kind,id,org,scope.seasonId??null,scope.ownerId??null,JSON.stringify(value));
   }
-  async insert(kind: string,id: string,org: string,value: unknown,scope: Scope = {}): Promise<void> { await this.insertion(kind,id,org,value,scope).run(); }
+  async insert(kind: string,id: string,org: string,value: unknown,scope: Scope = {}): Promise<void> { await this.insertion(kind,id,org,value,scope).run(); if (kind === 'source' || kind === 'pack') invalidateScopeSources(); }
   update(kind:string,id:string,org:string,value:unknown,revision:number):D1PreparedStatement {
     return this.db.prepare("UPDATE Records SET data=?,revision=revision+1 WHERE kind=? AND id=? AND org_id=? AND revision=?").bind(JSON.stringify(value),kind,id,org,revision);
   }
   async put(kind:string,id:string,org:string,value:unknown,revision:number):Promise<void> {
     const result = await this.update(kind,id,org,value,revision).run(); if (result.meta.changes !== 1) throw new HttpError(409,"The record changed. Refresh and retry.");
+    if (kind === 'source' || kind === 'pack') invalidateScopeSources();
   }
-  async remove(kind:string,id:string,org:string):Promise<void> { await this.db.prepare("DELETE FROM Records WHERE kind=? AND id=? AND org_id=?").bind(kind,id,org).run(); }
+  async remove(kind:string,id:string,org:string):Promise<void> { await this.db.prepare("DELETE FROM Records WHERE kind=? AND id=? AND org_id=?").bind(kind,id,org).run(); if (kind === 'source' || kind === 'pack') invalidateScopeSources(); }
 }

@@ -44,7 +44,7 @@ it('closes a removed member\u2019s socket while an active member keeps the strea
   const socketA=await openSocket(students[0].cookie);
   const watch=(socket:typeof socketA)=>{
     const state={messages:[] as {type?:string}[],closed:-1};
-    socket.addEventListener('message',(event:{data:unknown})=>{try{state.messages.push(JSON.parse(String(event.data)));}catch{}});
+    socket.addEventListener('message',(event:{data:unknown})=>{try{state.messages.push(JSON.parse(String(event.data)));}catch{/* ignore non-JSON frames */}});
     socket.addEventListener('close',(event:{code:number})=>{state.closed=event.code;});
     return state;
   };

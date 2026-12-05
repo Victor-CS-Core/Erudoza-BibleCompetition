@@ -33,11 +33,11 @@ it.each([1,2] as const)('serves full-season material only inside a private %i-te
  const personal=await resolvePbeSources(ctx,{organizationId:TEST_ORG,seasonId:season,studentId:actor.userId});expect(personal.sources.map(s=>s.id)).toEqual([sources[0].id]);
  const coachCookie=(await app.login()).headers.get('set-cookie')!.split(';')[0];
  const call=async(n:number,path:string,data?:unknown)=>app.fetch(`/api/v1/organizations/${TEST_ORG}/practice${path}`,{method:data?'POST':'GET',headers:{Cookie:n===-1?coachCookie:players[n].cookie,Origin:'https://erudoza.test'},...(data?{body:JSON.stringify(data)}:{})});
- let response=await call(teams===1?-1:0,'/rooms',{seasonId:season,teamSize:6,teamCount:teams,questionCount:90,format:'Pbe'});expect(response.status,await response.clone().text()).toBe(200);let room=await response.json() as PracticeRoom;
+ let response=await call(-1,'/rooms',{seasonId:season,teamSize:6,teamCount:teams,questionCount:90,format:'Pbe'});expect(response.status,await response.clone().text()).toBe(200);let room=await response.json() as PracticeRoom;
  let finalRetry:{actor:number;body:Record<string,unknown>}|undefined;
  const command=async(n:number,action:string,extra:Record<string,unknown>={})=>{const body={commandId:crypto.randomUUID(),revision:room.revision,action,...extra};const r=await call(n,`/rooms/${room.id}/commands`,body);if(action==='submit'&&r.status===200)finalRetry={actor:n,body};expect(r.status,await r.clone().text()).toBe(200);room=await r.json() as PracticeRoom;return r;};
- for(let n=teams===1?0:1;n<players.length;n++){
- await command(teams===1?-1:0,'invite',{targetUserId:players[n].userId,team:Math.floor(n/6)+1});
+ for(let n=0;n<players.length;n++){
+ await command(-1,'invite',{targetUserId:players[n].userId,team:Math.floor(n/6)+1});
  let invitations:PracticeBootstrap['invitations']=[];for(let i=0;i<30&&!invitations.length;i++){invitations=(await (await call(n,'/bootstrap')).json() as PracticeBootstrap).invitations;if(!invitations.length)await new Promise(r=>setTimeout(r,20));}
  response=await call(n,`/invitations/${invitations[0].id}/accept`,{team:Math.floor(n/6)+1});expect(response.status).toBe(200);room=await response.json() as PracticeRoom;
  }

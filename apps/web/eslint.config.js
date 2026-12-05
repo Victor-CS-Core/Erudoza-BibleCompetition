@@ -13,6 +13,20 @@ export default tseslint.config(
     },
   },
   {
+    // public/sw.js runs in a ServiceWorkerGlobalScope, not a window or Node
+    // context, so declare the globals that scope provides.
+    files: ["public/sw.js"],
+    languageOptions: {
+      globals: {
+        self: "readonly",
+        caches: "readonly",
+        fetch: "readonly",
+        Response: "readonly",
+        URL: "readonly",
+      },
+    },
+  },
+  {
     ignores: ["dist/**", "dist-native/**", ".local/**", "playwright-report/**", "test-results/**"],
   },
 );

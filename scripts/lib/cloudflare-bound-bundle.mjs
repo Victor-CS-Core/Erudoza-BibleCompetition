@@ -108,7 +108,7 @@ export function reassembleArchive(archive) {
         block('archive primary key differs');
     return row;
 }
-// This allowlist is the complete native schema through migration 0007. No caller SQL or column names become executable code.
+// This allowlist is the complete native schema through migration 0010. No caller SQL or column names become executable code.
 export const TABLES = Object.freeze({
     Organizations: { columns: 'id name slug', pk: 'id' },
     Users: { columns: 'id org_id user_name email display_name kind role password_hash credential_version active', pk: 'id' },
@@ -120,6 +120,12 @@ export const TABLES = Object.freeze({
     AuthChallenges: { columns: 'id purpose email code_digest user_id credential_version invitation_id invitation_version created_at expires_at attempts delivered consumed_at claim_nonce', pk: 'id' },
     PracticeRoomComponents: { columns: 'org_id season_id room_id hash data', pk: 'org_id season_id room_id hash' },
     MaintenanceArchives: { columns: 'id ordinal identity length hash whole_length whole_hash data', pk: 'id ordinal' },
+    DailyActivity: { columns: 'day org_id sessions', pk: 'day org_id' },
+    SupportInbox: { columns: 'id source_message_id requester_name requester_email subject snippet body received_at ticket_id', pk: 'id' },
+    SupportTickets: { columns: 'id number source source_message_id requester_name requester_email subject body status created_at updated_at', pk: 'id' },
+    ErrorEvents: { columns: 'id occurred_at route_area status error_name', pk: 'id' },
+    PublicQuestions: { columns: 'id bank_question_id book chapter citation question_text accepted_answer_text flagged_by created_at', pk: 'id' },
+    GuestSessions: { columns: 'token_hash expires_at created_at', pk: 'token_hash' },
 });
 for (const spec of Object.values(TABLES)) {
     spec.columns = spec.columns.split(' ');

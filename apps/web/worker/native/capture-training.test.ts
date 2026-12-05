@@ -75,13 +75,21 @@ afterAll(async () => { await app?.runtime.dispose(); });
 
 it("captures real training payloads and pins them to the client contract", async () => {
   // One real Memory session so today/honors/journey carry genuine values.
+  // Answer every card the session serves, not just the first: which passage
+  // a single served card belongs to is the engine's choice, so a one-card
+  // capture left the journey fixture's per-passage shape (Review + dueAtUtc
+  // vs Unseen + null) to chance and the pinned fixture drifted run to run.
+  // A fully answered session gives every passage mastery, which is stable.
   const start = await request<Session>("/api/v1/study/sessions", "POST", { seasonId: season, mode: "Practice" });
   expect(start.status).toBe(200);
   const base = `/api/v1/study/sessions/${start.body.id}`;
-  const card = await request<ChallengeCard>(`${base}/next`);
-  const row = await app.db.prepare("SELECT data FROM Records WHERE kind='session' AND id=?").bind(start.body.id).first<{ data: string }>();
-  const savedCard = (JSON.parse(row!.data).cards as { id: string; answerKey: { canonicalAnswer: string } }[]).find(c => c.id === card.body.id)!;
-  expect((await request(`${base}/attempts`, "POST", { clientSubmissionId: "capture-t1", challengeCardId: card.body.id, submittedAnswer: savedCard.answerKey.canonicalAnswer, responseTimeMs: 30, hintsUsed: false })).status).toBe(200);
+  for (let n = 1; n <= 30; n++) {
+    const card = await request<ChallengeCard>(`${base}/next`);
+    if (card.status !== 200) break;
+    const row = await app.db.prepare("SELECT data FROM Records WHERE kind='session' AND id=?").bind(start.body.id).first<{ data: string }>();
+    const savedCard = (JSON.parse(row!.data).cards as { id: string; answerKey: { canonicalAnswer: string } }[]).find(c => c.id === card.body.id)!;
+    expect((await request(`${base}/attempts`, "POST", { clientSubmissionId: `capture-t${n}`, challengeCardId: card.body.id, submittedAnswer: savedCard.answerKey.canonicalAnswer, responseTimeMs: 30, hintsUsed: false })).status).toBe(200);
+  }
   expect((await request(`${base}/complete`, "POST")).status).toBe(200);
 
   const today = await request<TrainingToday>(`/api/v1/progress/me/today?seasonId=${season}`);

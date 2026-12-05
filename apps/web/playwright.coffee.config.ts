@@ -28,7 +28,14 @@ export default defineConfig({
   projects: [
     { name: "coffee-chromium", use: { ...devices["Desktop Chrome"] } },
     { name: "coffee-firefox", use: { ...devices["Desktop Firefox"] } },
-    { name: "coffee-webkit", use: { ...devices["Desktop Safari"] } },
-    { name: "coffee-iphone", use: { ...devices["iPhone 13"] }, grep: /popup, coach and student fit 390px|support opens|installation help.*390px|home-screen app mode|support minimization.*390px|support minimization works|support minimization synchronizes/ },
+    // Playwright's WebKit cannot route requests from a service-worker-
+    // controlled page: once sw.js activates and claims the page, the mocked
+    // /api/v1/** routes stop intercepting and sign-in falls through to the
+    // real network (502 from the dev proxy). Block service workers in the
+    // WebKit projects only; the service worker itself is covered by
+    // native-service-worker.spec.ts, and Chromium/Firefox routing is
+    // unaffected.
+    { name: "coffee-webkit", use: { ...devices["Desktop Safari"], serviceWorkers: "block" } },
+    { name: "coffee-iphone", use: { ...devices["iPhone 13"], serviceWorkers: "block" }, grep: /popup, coach and student fit 390px|support opens|installation help.*390px|home-screen app mode|support minimization.*390px|support minimization works|support minimization synchronizes/ },
   ],
 });

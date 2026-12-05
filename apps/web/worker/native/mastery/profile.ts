@@ -4,7 +4,9 @@ import { honorCatalog, honorId, isHonorKey, ruleVersionFor } from './catalog';
 import type { HonorUnlock, ProfileSelection } from './catalog';
 import { characterFields, defaultCharacter, defaultShareOptions, portraitIdentity, validateCharacterSave } from './character';
 import type { AvatarKind, CharacterAppearance } from '../../../shared/profileCharacter';
-import { lockedCosmetics, unlockedCosmetics } from '../training/cosmetics';
+import { evaluateCosmetics, lockedCosmetics } from '../training/cosmetics';
+import { creditedDates } from '../training/streak';
+import type { XpRecord } from '../training/xp';
 import type { AssignmentNotification, TeamPracticeNotification } from '../application/notifications';
 import { anyNotificationSummary } from '../application/notifications';
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,9 +16,15 @@ export function validUnlock(award: HonorUnlock | undefined, orgId: string, userI
 const eligibilitySql=(award:string)=>`EXISTS(SELECT 1 FROM Records e INDEXED BY Records_owner WHERE e.org_id=${award}.org_id AND e.kind='simulation-eligibility' AND e.owner_id=${award}.owner_id AND json_extract(e.data,'$.unlockId')=${award}.id AND json_extract(e.data,'$.userId')=${award}.owner_id AND json_extract(e.data,'$.ruleVersion')='simulation-v1' AND json_extract(e.data,'$.eligible')=1)`;
 async function profileAwards(ctx:RequestContext){const rows=await ctx.env.DB.prepare(`SELECT a.data,${eligibilitySql('a')} AS eligible FROM json_each(?) ids JOIN Records a ON a.kind='mastery-honor' AND a.id=ids.value AND a.org_id=?`).bind(JSON.stringify(honorCatalog.map(h=>honorId(ctx.orgId,ctx.actor.userId,h.key))),ctx.orgId).all<{data:string;eligible:number}>();return rows.results.map(r=>({value:JSON.parse(r.data) as HonorUnlock,eligible:!!r.eligible}));}
 export async function selfProfile(ctx: RequestContext) {
-  const [records, profiles] = await Promise.all([
+  // Four indexed queries, zero writes, independent of history size: awards,
+  // the profile/character rows, the XP record, and credited training days.
+  // Cosmetics are evaluated from the awards already fetched here instead of
+  // re-querying the honor rows (see evaluateCosmetics).
+  const [records, profiles, xpRow, credited] = await Promise.all([
     profileAwards(ctx),
     ctx.env.DB.prepare("SELECT kind,data,revision FROM Records WHERE kind IN ('user-profile','profile-character') AND id=? AND org_id=? AND owner_id=?").bind(ctx.actor.userId, ctx.orgId, ctx.actor.userId).all<{ kind: string; data: string; revision: number }>(),
+    ctx.store.get<XpRecord>('training-xp', `${ctx.orgId}:${ctx.actor.userId}`, ctx.orgId),
+    creditedDates(ctx),
   ]);
   const awards = records.map(r => r.value), selectedRow = profiles.results.find(p => p.kind === 'user-profile');
   const selected = selectedRow ? JSON.parse(selectedRow.data) as ProfileSelection : null;
@@ -24,7 +32,7 @@ export async function selfProfile(ctx: RequestContext) {
   const avatarHonorKey = selectionValid ? selected!.honorKey : null;
   const honors = honorCatalog.map(h => ({ ...h, ruleVersion: ruleVersionFor(h.key), earnedAtUtc: awards.find(a => validUnlock(a, ctx.orgId, ctx.actor.userId, h.key,records.find(r=>r.value.id===a.id)?.eligible))?.earnedAtUtc ?? null }));
   const saved = profiles.results.find(p => p.kind === 'profile-character');
-  const unlocked = await unlockedCosmetics(ctx);
+  const unlocked = evaluateCosmetics(xpRow?.value.totalXp ?? 0, awards.map(a => a.key), credited);
   return { userId: ctx.actor.userId, displayName: ctx.actor.displayName, avatarHonorKey, honors,
     unlockedCosmetics: [...unlocked], cosmeticLocks: lockedCosmetics(unlocked),
     ...characterFields(saved ? JSON.parse(saved.data) : null, saved?.revision ?? 0, ctx.actor.userId, avatarHonorKey, new Set(honors.filter(h => h.earnedAtUtc).map(h => h.key)), ctx.actor.kind === 'Adult' && ['Owner', 'Admin'].includes(ctx.actor.role)) };
