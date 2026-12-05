@@ -10,6 +10,10 @@ User decision after the Batch 8 phone check: the six upfront sample questions go
 
 # Erudoza progress log
 
+## Production ship 2026.11.2: CI-green fixes (PR #52) + guest demo rework (KRONO-12) — SHIPPED December 5, 2026
+
+Shipped to production on the user's go (worker version abc1c5ad, deployment 561c2262, 100% traffic). Contents: the full CI-green repair set (lint, 22 unit failures, WebKit/iPhone sign-ins, restore-bundle allowlist through migration 0010, scripture cache correctness) and the KRONO-12 guest demo rework (sampler-first demo, in-card stack spacing). APP_VERSION bumped 2026.11.1 → 2026.11.2 (main 251d7e78). Verification: bundle 839,341 B built from the reconciled tree (app-source tree byte-identical to remote main), markers grepped (version, guest sampler route, Demo complete), local workerd smoke passed (health 200 at 2026.11.2, /guest 200, sampler 401 unauthenticated), all four worker secrets inherit-verified (AUTH_CODE_SECRET, RESEND_API_KEY, TURNSTILE_SECRET_KEY, SUPPORT_INGEST_TOKEN), production health reports version 2026.11.2 with database ok, and the production guest flow was walked from a fresh signed-out session: demo opens directly on Activity 1 of 5, all five activity types completable, input/button spacing correct, "Demo complete!" finish. sw.js is byte-unchanged in this release, so no in-app update prompt accompanies it. The legacy e2e CI job remains known-red (KRONO-81).
+
 ## CI green gate, round 2: PR #52 CI failures fixed — LOCAL ONLY, December 5, 2026
 
 Round 1 (below) was pushed as PR #52 (remote 868da0b2); its CI run 47539260186 came back red in two places round 1 could not see locally: the web job, stopped at lint in every prior run, now reached the unit suite and exposed **22 pre-existing unit failures** on the shipped tree, and the browser job's WebKit/iPhone projects failed all 24 sign-ins. The user directed: fix everything on this branch; merge only if CI is fully green on one commit; nothing deploys without a separate go. **All 22 + the WebKit failure are fixed and locally verified; production code changed in four places, each fixing a real defect the failures exposed.**
