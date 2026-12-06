@@ -223,19 +223,20 @@ it("shows remaining chapter verses when a refreshed assignment removes the selec
   expect(screen.queryByText(verses[1].canonicalText)).not.toBeInTheDocument();
 });
 
-it("word help: marks dictionary words in the browse view only, never in the focused card passage", async () => {
+it("word help: the browse view renders plain text with no word buttons (practice panel — Victor ruling 2026-12-06)", async () => {
   const graceVerses: SourceUnit[] = [
     { id: "g1", citation: "1 Peter 1:2", bookKey: "1PE", chapter: 1, verse: 2, ordinal: 1, canonicalText: "Grace and peace be multiplied to you in the knowledge of God." },
     { id: "g2", citation: "1 Peter 1:3", bookKey: "1PE", chapter: 1, verse: 3, ordinal: 2, canonicalText: "Blessed be the God and Father of our Lord Jesus Christ." },
   ];
   vi.mocked(scriptureApi.assigned).mockResolvedValue({ seasonId: "season", verses: graceVerses });
-  // Browse view: "Grace" is a tappable word-help button and opens the card.
+  // Browse view: the verse renders as plain text — "Grace" is NOT a
+  // word-help button here and no definition card exists in this panel.
+  // Word help lives only in the Scripture Library reader.
   mount("1 Peter 1:2");
   fireEvent.click(screen.getByRole("button", { name: "Read passage" }));
-  const wordButton = await screen.findByRole("button", { name: "Grace" });
-  fireEvent.click(wordButton);
-  expect(await screen.findByText(/free gift of love/)).toBeVisible();
-  expect(screen.getByText(/regalo de amor/)).toBeVisible();
+  expect(await screen.findByText(graceVerses[0].canonicalText)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Grace" })).not.toBeInTheDocument();
+  expect(screen.queryByText(/free gift of love/)).not.toBeInTheDocument();
 });
 
 it("word help: the focused card passage renders plain text with no word buttons", async () => {
