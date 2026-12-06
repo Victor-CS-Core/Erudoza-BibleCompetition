@@ -3,9 +3,13 @@
 .study-books-heading,.study-reader-heading,.study-tools-heading,.study-entry-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--er-space-3)}
 .study-books-heading h2,.study-reader-heading h2{margin:0}
 .study-books-heading+div:not([hidden]){margin-top:var(--er-space-4)}
-.study-workspace-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:var(--er-space-5);align-items:start}
-.study-workspace-focus .study-workspace-grid{grid-template-columns:minmax(0,1fr)}
-.study-workspace-focus .content-verses{width:100%;max-width:850px;margin-inline:auto}
+/* Reader layout: one centered reading column. The scripture card takes the
+   full row at a readable measure; the notebook lives BELOW it in the same
+   column instead of squeezing it from a 300px side rail. */
+.study-workspace-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--er-space-5);align-items:start}
+.study-workspace .content-verses{width:100%;max-width:850px;margin-inline:auto}
+.study-workspace .study-notebook{width:100%;max-width:850px;margin-inline:auto}
+.study-workspace .study-notebook-status{width:100%;max-width:850px;margin-inline:auto}
 .study-workspace-grid>*{min-width:0}
 /* Reader toolbar: one grouped cluster — chapter/verse navigation first,
    then a tidy tools row (text size, Focus, Notebook). Nothing floats. */
@@ -36,7 +40,6 @@
 .study-library .content-pack-label{gap:var(--er-space-1)}
 .study-library .content-pack-label small{color:var(--er-muted-ink)}
 .study-library .content-pack-label .ds-badge{align-self:flex-start;margin-top:var(--er-space-1)}
-@media(max-width:900px){.study-workspace-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.study-selection-tools{margin-left:0}.study-tools-heading{align-items:start}.study-nav-cluster .reader-navigation{min-width:0;flex-basis:100%}.study-books-heading{flex-wrap:wrap}.study-verse{grid-template-columns:32px minmax(0,1fr)}.study-verse .ds-verse-number{padding-inline:4px}}
 .content-library-grid{display:grid;gap:var(--er-space-6);align-items:start}
 .content-library-search{display:grid;gap:var(--er-space-2)}
