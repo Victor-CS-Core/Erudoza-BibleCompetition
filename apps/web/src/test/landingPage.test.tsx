@@ -99,6 +99,15 @@ describe("LandingPage", () => {
     expect(within(preview).queryByRole("button")).not.toBeInTheDocument();
     expect(within(preview).queryByRole("link")).not.toBeInTheDocument();
   });
+
+  it("links to the public roadmap page below the coach panel", () => {
+    renderLanding();
+    const link = screen.getByRole("link", { name: /The Trail Ahead/ });
+    // /roadmap is a standalone static page: the link must be a plain anchor
+    // to that URL, not an in-app route.
+    expect(link).toHaveAttribute("href", "/roadmap");
+    expect(link).toHaveTextContent(/See where Erudoza is going/);
+  });
 });
 
 it("offers phone installation help without relying on a browser install prompt", () => {
