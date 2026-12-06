@@ -50,3 +50,12 @@ it('bookmarks the chapter and restores the notebook after Focus mode', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Focus' })); expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Exit focus' })); expect(screen.getByRole('complementary')).toBeInTheDocument();
 });
+it('toggles the notebook below the reader without disturbing the verses', async () => {
+  mount(); await screen.findByText('Your notebook is empty.');
+  expect(screen.getByRole('complementary', { name: 'My study notebook' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Notebook' }));
+  expect(screen.queryByRole('complementary', { name: 'My study notebook' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Select verse 1' })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Notebook' }));
+  expect(screen.getByRole('complementary', { name: 'My study notebook' })).toBeInTheDocument();
+});
