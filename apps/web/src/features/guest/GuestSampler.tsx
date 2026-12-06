@@ -3,6 +3,12 @@ import { Button, Notice, Panel } from "../../components/ui";
 import type { GuestSamplerCard, GuestSamplerData } from "../../api/guest";
 import { MissingWordsInput } from "../student/MissingWordsInput";
 import { ChallengeInput } from "../student/ChallengeInput";
+// The shared study inputs above are styled by student.css (answer-choice
+// rows, word-diff tokens, builder rows), which the student pages import for
+// themselves. The guest route must import it too, or the demo's choices
+// render unstyled and crammed (user phone report, 2026-12-05). Same
+// pattern as RoomRecapPage.
+import "../student/student.css";
 import { academyActivityName } from "../student/academyTracks";
 
 /**

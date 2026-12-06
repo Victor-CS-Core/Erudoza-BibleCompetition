@@ -100,13 +100,15 @@ describe("LandingPage", () => {
     expect(within(preview).queryByRole("link")).not.toBeInTheDocument();
   });
 
-  it("links to the public roadmap page below the coach panel", () => {
+  it("offers a simple Road Map link beside Create your club, with no separate roadmap card", () => {
     renderLanding();
-    const link = screen.getByRole("link", { name: /The Trail Ahead/ });
     // /roadmap is a standalone static page: the link must be a plain anchor
     // to that URL, not an in-app route.
+    const link = screen.getByRole("link", { name: /Road Map/ });
     expect(link).toHaveAttribute("href", "/roadmap");
-    expect(link).toHaveTextContent(/See where Erudoza is going/);
+    const coachPanel = screen.getByRole("heading", { name: /Prepare your PBE team/ }).closest("section, div");
+    expect(coachPanel?.contains(link)).toBe(true);
+    expect(screen.queryByRole("heading", { name: /The Trail Ahead/ })).not.toBeInTheDocument();
   });
 });
 
