@@ -36,6 +36,13 @@
 .public-coach-copy { max-width:64%; }
 .public-coach-copy p { margin:12px 0 8px; max-width:52ch; }
 .public-coach-copy .ds-text-action { justify-content:flex-start; }
+.public-roadmap { margin:42px 0 48px; }
+.public-roadmap-link { display:flex; align-items:center; gap:24px; padding:20px 24px; border:1px solid var(--er-border); border-radius:20px; background:var(--er-card); color:inherit; text-decoration:none; }
+.public-roadmap-link:focus-visible { outline:2px solid var(--er-teal); outline-offset:3px; }
+.public-roadmap-link .ds-patch-art img { object-fit:cover; border-radius:14px; }
+.public-roadmap-copy { flex:1; min-width:0; }
+.public-roadmap-copy p { margin:8px 0 0; max-width:56ch; }
+.public-roadmap-link>svg { flex:none; width:22px; height:22px; }
 .public-recovery { display:grid; min-height:70dvh; place-content:center; padding:32px 20px; }
 .public-recovery>section { max-width:560px; }
 .public-recovery p { color:var(--er-muted-ink); margin:16px 0 24px; }
@@ -71,6 +78,8 @@
   .public-training-steps>li { gap:16px; padding-block:18px; }
   .public-honors { border-left:0; border-top:1px solid var(--er-border); padding:24px 0 0; }
   .public-honor-art { gap:8px; }
+  .public-roadmap { margin:32px 0 40px; }
+  .public-roadmap-link { flex-direction:column; align-items:flex-start; gap:16px; padding:20px; }
   .public-coach.ds-panel { display:flex; flex-direction:column-reverse; padding:0; align-items:stretch; }
   .public-coach-copy { max-width:none; padding:24px; }
   .public-coach-art { position:relative; width:100%; height:auto; aspect-ratio:2.5; object-position:right; }

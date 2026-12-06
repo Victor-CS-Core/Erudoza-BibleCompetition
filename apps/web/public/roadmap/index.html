@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<meta name="description" content="The Trail Ahead — Erudoza's public roadmap: quests already reached, the camp we're building now, and what's still up the trail." />
+<link rel="icon" href="data:," />
+<title>The Trail Ahead — Erudoza Roadmap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --navy:#0f2340; --navy-2:#162f55; --navy-deep:#0a1830;
+    --gold:#e9b83a; --gold-2:#f6cf5f; --gold-soft:#fff0bf;
+    --cream:#fffaf0; --paper:#fffdf7; --sand:#f7ecd2;
+    --teal:#177a68; --teal-light:#d9f0e6;
+    --ink:#18243a; --ink-soft:#4a5870;
+    --line:#e8dcc0;
+    --card:#ffffff;
+    --shadow:0 10px 30px rgba(15,35,64,.14);
+    --radius-lg:28px; --radius-md:20px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --cream:#0a1830; --paper:#0f2340; --card:#16294d; --sand:#1b335c;
+      --ink:#f4ecd8; --ink-soft:#c3cddd; --line:#2a4470;
+      --teal-light:#143d4a; --gold-soft:#3a2f12;
+      --shadow:0 10px 30px rgba(0,0,0,.35);
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion: reduce){ html{scroll-behavior:auto} *{animation:none!important; transition:none!important} }
+  body{margin:0; font-family:"Nunito",system-ui,sans-serif; background:var(--cream); color:var(--ink); -webkit-font-smoothing:antialiased}
+  h1,h2,h3,.display{font-family:"Fredoka", "Nunito",sans-serif; letter-spacing:.01em; line-height:1.02; margin:0}
+  p{margin:0}
+  img{display:block; max-width:100%}
+  a,button{min-height:48px}
+  .wrap{max-width:1020px; margin:0 auto; padding:0 18px}
+
+  /* ---------- HERO ---------- */
+  .hero{position:relative; background:var(--navy-deep); color:#fff; overflow:hidden}
+  .hero-art{position:relative}
+  .hero-art img{width:100%; height:clamp(240px,52vw,460px); object-fit:cover; object-position:center 58%}
+  .hero-art::after{content:""; position:absolute; inset:auto 0 0 0; height:54px; background:linear-gradient(to bottom, transparent, var(--navy-deep))}
+  .home-link{position:absolute; top:14px; left:14px; z-index:5; display:inline-flex; align-items:center; min-height:48px; padding:10px 16px; border-radius:999px; background:rgba(10,24,48,.55); border:1.5px solid rgba(255,255,255,.35); color:#fff; font-weight:900; font-size:14.5px; text-decoration:none; backdrop-filter:blur(3px)}
+  .home-link:active{transform:scale(.98)}
+  .hero-copy{padding:6px 18px 26px; text-align:center; max-width:760px; margin:0 auto}
+  .hero-badge{display:inline-flex; align-items:center; gap:8px; background:var(--gold); color:#231a00; font-weight:900; font-size:13px; letter-spacing:.14em; text-transform:uppercase; padding:9px 16px; border-radius:999px; margin-top:-6px; position:relative; z-index:2}
+  .hero-badge svg{width:16px;height:16px}
+  .hero h1{font-size:clamp(44px,11vw,76px); font-weight:700; margin:16px 0 10px; color:#fff}
+  .hero h1 em{font-style:normal; color:var(--gold-2)}
+  .hero p{font-size:clamp(17px,4.4vw,21px); line-height:1.45; color:#dbe6f5; font-weight:700; max-width:560px; margin:0 auto}
+  .hero p strong{color:#fff}
+  .quest-btn{display:inline-flex; align-items:center; justify-content:center; gap:9px; background:var(--gold); color:#231a00; text-decoration:none; font-weight:900; font-size:16px; padding:14px 24px; border-radius:999px; min-height:52px; box-shadow:0 8px 20px rgba(0,0,0,.25)}
+  .quest-btn:active{transform:scale(.98)}
+  .hero-cta{margin-top:20px}
+  .patch .quest-btn{margin-top:14px; box-shadow:0 6px 14px rgba(15,35,64,.18)}
+  @media(max-width:759px){ .hero-art img{height:172px} }
+
+  /* trail nav chips */
+  .trail-nav{display:flex; gap:10px; flex-wrap:wrap; padding:18px 18px 22px; justify-content:center}
+  .chip{flex:1 1 42%; display:inline-flex; align-items:center; justify-content:center; gap:9px; text-decoration:none; font-weight:900; font-size:15px; color:#fff; background:rgba(255,255,255,.10); border:1.5px solid rgba(255,255,255,.22); padding:12px 14px; border-radius:999px; min-height:48px; text-align:center}
+  @media(min-width:700px){ .chip{flex:0 0 auto} }
+  .chip:active{transform:scale(.98)}
+  .chip .dot{width:26px;height:26px;border-radius:50%; display:grid; place-items:center; font-size:13px; flex:0 0 auto}
+  .dot-done{background:var(--teal); color:#fff}
+  .dot-now{background:var(--gold); color:#231a00}
+  .dot-next{background:#fff; color:var(--navy)}
+  .dot-far{background:transparent; border:2px dashed rgba(255,255,255,.55); color:#fff}
+
+  /* progress ribbon */
+  .progress{height:6px; background:var(--line)}
+  .progress i{display:block; height:100%; width:0%; background:var(--gold); transition:width .15s linear}
+
+  /* ---------- TRAIL LAYOUT ---------- */
+  .trail{position:relative; padding:34px 0 10px}
+  /* winding dashed trail line (desktop centre, mobile left) */
+  .trail::before{content:""; position:absolute; top:0; bottom:0; left:33px; width:0; border-left:4px dashed #d9b64a; opacity:.75}
+  @media(min-width:760px){ .trail::before{left:50%; transform:translateX(-50%)} }
+  @media(max-width:759px){
+    .trail::before{left:27px}
+    .marker{left:1px}
+  }
+  .marker .pin svg{width:24px; height:24px}
+  .chip .dot svg{width:14px; height:14px}
+
+  .stop{position:relative; padding:18px 0 34px 0; padding-left:66px}
+  /* phone trail gutter — must come after the base .stop rule above so it wins the cascade */
+  @media(max-width:759px){
+    .stop{padding-left:60px}
+  }
+  @media(min-width:760px){
+    .stop{width:50%; padding-left:0}
+    .stop.left{padding-right:56px; text-align:left}
+    .stop.right{margin-left:50%; padding-left:56px}
+  }
+  .marker{position:absolute; left:8px; top:22px; width:52px; height:52px; z-index:3}
+  @media(min-width:760px){
+    .stop.left .marker{left:auto; right:-26px; top:28px}
+    .stop.right .marker{left:-26px; top:28px}
+  }
+  .marker .pin{width:52px;height:52px;border-radius:50%; display:grid; place-items:center; border:3px solid var(--cream); box-shadow:0 6px 16px rgba(15,35,64,.25); font-family:"Fredoka"; font-weight:700; font-size:20px}
+  .pin-done{background:var(--teal); color:#fff}
+  .pin-now{background:var(--gold); color:#231a00; animation:pulse 2.2s infinite}
+  .pin-next{background:var(--navy); color:#fff}
+  .pin-far{background:var(--paper); color:var(--ink-soft); border-color:var(--line)!important; box-shadow:none!important}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(233,184,58,.45)}50%{box-shadow:0 0 0 10px rgba(233,184,58,0)}}
+
+  .stop-label{display:inline-flex; align-items:center; gap:8px; font-weight:900; font-size:13px; letter-spacing:.12em; text-transform:uppercase; padding:8px 13px; border-radius:999px; margin-bottom:12px}
+  .label-done{background:var(--teal-light); color:var(--teal)}
+  @media (prefers-color-scheme: dark){ .label-done{color:#7fe0c3} }
+  .label-now{background:var(--gold-soft); color:#7a5a00}
+  @media (prefers-color-scheme: dark){ .label-now{color:var(--gold-2)} }
+  .label-next{background:#e6ecf7; color:var(--navy)}
+  @media (prefers-color-scheme: dark){ .label-next{background:#223a66; color:#cfe0ff} }
+  .label-far{background:transparent; border:1.5px dashed var(--line); color:var(--ink-soft)}
+
+  .stop h2{font-size:clamp(30px,7vw,40px); font-weight:700; margin-bottom:8px}
+  .stop .lead{font-size:17px; line-height:1.5; color:var(--ink-soft); font-weight:700; max-width:44ch}
+
+  /* cards */
+  .card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius-lg); overflow:hidden; box-shadow:var(--shadow); margin-top:18px; text-align:left}
+  .card img.photo{width:100%; height:210px; object-fit:cover}
+  @media(min-width:760px){ .card img.photo{height:230px} }
+  .card-body{padding:20px 20px 22px}
+  .card h3{font-size:23px; font-weight:600; margin-bottom:6px}
+  .card p{font-size:16px; line-height:1.5; color:var(--ink-soft); font-weight:700}
+  .card .more{display:none; margin-top:10px}
+  .card.open .more{display:block}
+  .toggle{margin-top:14px; width:100%; display:flex; align-items:center; justify-content:space-between; gap:10px; background:var(--sand); color:var(--ink); border:0; border-radius:14px; padding:13px 16px; font-family:inherit; font-weight:900; font-size:15px; cursor:pointer; min-height:48px}
+  .toggle .chev{transition:transform .2s}
+  .card.open .toggle .chev{transform:rotate(180deg)}
+  .patch{flex-wrap:nowrap}
+  .patch-main{flex:1 1 200px; min-width:0}
+  .patch .more{display:none; margin-top:10px}
+  .patch.open .more{display:block}
+  .patch.open .toggle .chev{transform:rotate(180deg)}
+  /* Guest card only: expanded detail drops below the header row, full width */
+  .patch-expandable{flex-wrap:wrap}
+  .patch-expandable .more-wide{flex:1 1 100%; width:100%; min-width:0; margin-top:2px; padding-top:14px; border-top:1px solid var(--line)}
+  .patch-expandable .more-wide .five{margin-top:10px}
+  @media(min-width:760px){
+    .patch-expandable .more-wide .five{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+    .patch-expandable .more-wide .five span{justify-content:flex-start}
+  }
+  /* Guest card on narrow phones: keep badge / headline / REACHED peel in a header row,
+     and let the copy and actions drop below it at full width instead of squeezing
+     into the narrow column beside the badge. */
+  @media(max-width:520px){
+    .patch-expandable{align-items:flex-start}
+    .patch-expandable .patch-main{display:contents}
+    .patch-expandable .badge{order:1}
+    .patch-expandable .patch-main > h3{order:2; flex:1 1 0; min-width:0; align-self:center}
+    .patch-expandable .earned{order:3}
+    .patch-expandable .patch-main > p{order:4; flex:1 1 100%}
+    .patch-expandable .patch-main > .quest-btn{order:5; flex:1 1 100%}
+    .patch-expandable .patch-main > .toggle{order:6; flex:1 1 100%}
+    .patch-expandable .more-wide{order:7}
+  }
+  /* Very narrow phones (e.g. 320px): the peel joins the badge on the top row and the
+     headline moves to its own full-width row, so nothing in the header is squeezed. */
+  @media(max-width:400px){
+    .patch-expandable .badge{width:60px; height:60px}
+    .patch-expandable .badge svg{width:26px; height:26px}
+    .patch-expandable .earned{order:2; margin-left:auto}
+    .patch-expandable .patch-main > h3{order:3; flex:1 1 100%}
+  }
+  /* gentle hover lift on roadmap cards — pointer devices only, never under reduced motion */
+  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion: no-preference){
+    body{overflow-x:clip}
+    .card, .patch{transition:transform .25s ease, box-shadow .25s ease}
+    .card:hover, .patch:hover{transform:translateY(-4px); box-shadow:0 18px 38px rgba(15,35,64,.20)}
+  }
+  @media (prefers-color-scheme: dark) and (hover:hover) and (pointer:fine) and (prefers-reduced-motion: no-preference){
+    .card:hover, .patch:hover{box-shadow:0 16px 38px rgba(0,0,0,.45)}
+  }
+  /* shipped / ready-to-use cards read as "done" with a green outline */
+  #basecamp .patch{border:2px solid var(--teal)}
+  @media (prefers-color-scheme: dark){ #basecamp .patch{border-color:#2fae8f} }
+
+  /* patch badges for shipped */
+  .patches{display:grid; grid-template-columns:1fr; gap:14px; margin-top:18px}
+  @media(min-width:520px){ .patches{grid-template-columns:1fr} }
+  .patch{display:flex; gap:16px; align-items:center; background:var(--card); border:1px solid var(--line); border-radius:22px; padding:16px; box-shadow:var(--shadow)}
+  .badge{flex:0 0 auto; width:78px; height:78px; border-radius:50%; display:grid; place-items:center; position:relative; color:#fff}
+  .badge::before{content:""; position:absolute; inset:5px; border-radius:50%; border:2.5px dashed rgba(255,255,255,.85)}
+  .badge::after{content:""; position:absolute; inset:0; border-radius:50%; border:3px solid var(--gold)}
+  .badge svg{width:32px;height:32px; position:relative; z-index:1}
+  .b-teal{background:var(--teal)} .b-navy{background:var(--navy-2)} .b-gold{background:#c98f12}
+  .patch h3{font-size:19px; font-weight:600; margin-bottom:3px}
+  .patch p{font-size:15px; line-height:1.45; color:var(--ink-soft); font-weight:700}
+  .earned{margin-left:auto; flex:0 0 auto; align-self:flex-start; background:var(--teal); color:#fff; font-size:11px; font-weight:900; letter-spacing:.08em; padding:6px 9px; border-radius:999px}
+
+  /* five challenge types */
+  .five{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
+  .five span{background:var(--navy); color:#fff; font-size:13.5px; font-weight:900; padding:10px 13px; border-radius:999px; display:inline-flex; align-items:center; min-height:40px}
+  .five span:nth-child(2n){background:var(--teal)}
+  .five span:nth-child(3n){background:#8a6410}
+
+  .signpost{background:linear-gradient(180deg,#8a5a2b,#6f451d); color:#ffedb5; border-radius:16px; padding:16px 18px; margin-top:18px; display:flex; gap:14px; align-items:center; box-shadow:var(--shadow)}
+  .signpost svg{width:34px;height:34px;flex:0 0 auto}
+  .signpost p{color:#ffedb5; font-weight:800; font-size:15.5px; line-height:1.45}
+  .signpost strong{color:#fff}
+
+  /* footer */
+  footer{background:var(--navy-deep); color:#dbe6f5; margin-top:20px}
+  .foot{padding:38px 18px 44px; text-align:center; max-width:640px; margin:0 auto}
+  .foot h2{color:#fff; font-size:30px; margin-bottom:10px}
+  .foot p{font-weight:700; line-height:1.55; font-size:16px}
+  .foot small{display:block; margin-top:22px; color:#8ea3c2; font-weight:700; line-height:1.5}
+  .legend{display:flex; flex-wrap:wrap; gap:8px 16px; justify-content:center; margin-top:18px; font-size:13.5px; font-weight:800; color:#aebfd8}
+  .legend span{display:inline-flex; align-items:center; gap:7px}
+  .legend i{width:12px;height:12px;border-radius:50%;display:inline-block}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <a class="home-link" href="/">← Back to Erudoza home</a>
+  <div class="hero-art">
+    <img src="assets/hero-trail.webp" alt="Illustrated winding gold trail through green hills and pine forest, past tents and campfires, toward navy mountains and a rising sun" />
+  </div>
+  <div class="hero-copy">
+    <span class="hero-badge">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></svg>
+      Erudoza &nbsp;·&nbsp; Roadmap
+    </span>
+    <h1>The Trail <em>Ahead</em></h1>
+    <p>Every quest Erudoza has finished, the one we're walking <strong>right now</strong>, and the camps still up the trail. Follow along — this is where we're going.</p>
+    <a class="quest-btn hero-cta" href="/guest">Try a guest quest</a>
+  </div>
+  <nav class="trail-nav" aria-label="Jump to a stretch of the trail">
+    <a class="chip" href="#basecamp"><span class="dot dot-done">✓</span> Basecamp reached</a>
+    <a class="chip" href="#now"><span class="dot dot-now">●</span> On the trail now</a>
+    <a class="chip" href="#next"><span class="dot dot-next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 22V4"/><path d="M5 4c3.5-1.8 7 1.8 12 0v8c-5 1.8-8.5-1.8-12 0"/></svg></span> Next camps</a>
+    <a class="chip" href="#horizon"><span class="dot dot-far">?</span> The horizon</a>
+  </nav>
+</header>
+<div class="progress" aria-hidden="true"><i id="progressBar"></i></div>
+
+<main class="wrap">
+  <div class="trail">
+
+    <!-- 1 · BASECAMP REACHED -->
+    <section class="stop left" id="basecamp">
+      <div class="marker"><div class="pin pin-done">✓</div></div>
+      <span class="stop-label label-done">✓ &nbsp;Basecamp Reached · Ready to use</span>
+      <h2>Basecamp reached</h2>
+      <p class="lead">These quests are done. They're live in Erudoza right now — go use them.</p>
+
+      <div class="patches">
+        <article class="patch patch-expandable">
+          <div class="badge b-teal" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5 10.8 15 16 9.5"/></svg>
+          </div>
+          <div class="patch-main">
+            <h3>Try it first — no sign-up</h3>
+            <p>Jump straight into a guest quest and play before you make an account. The guest quest has five kinds of challenges to try.</p>
+            <a class="quest-btn" href="/guest">Try a guest quest</a>
+            <button class="toggle" type="button" aria-expanded="false">See the five challenge kinds <span class="chev">▾</span></button>
+          </div>
+          <span class="earned">REACHED</span>
+          <div class="more more-wide">
+            <p>The five kinds you can try:</p>
+            <div class="five">
+              <span>Fill in the Blank</span><span>Verse Builder</span><span>Reference Match</span><span>What Comes Next</span><span>True / False</span>
+            </div>
+          </div>
+        </article>
+
+        <article class="patch">
+          <div class="badge b-gold" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"/></svg>
+          </div>
+          <div class="patch-main">
+            <h3>Achievement patches</h3>
+            <p>Earn digital patches on select quests. Your collection grows as you play.</p>
+          </div>
+          <span class="earned">REACHED</span>
+        </article>
+
+        <article class="patch">
+          <div class="badge b-teal" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+          <div class="patch-main">
+            <h3>Coach Insights</h3>
+            <p>See your crew's activity and spot where to offer help.</p>
+          </div>
+          <span class="earned">REACHED</span>
+        </article>
+      </div>
+    </section>
+
+    <!-- 2 · ON THE TRAIL NOW -->
+    <section class="stop right" id="now">
+      <div class="marker"><div class="pin pin-now">●</div></div>
+      <span class="stop-label label-now">● &nbsp;On the Trail Now · Being built</span>
+      <h2>On the trail now</h2>
+      <p class="lead">This is the stretch we're building today.</p>
+
+      <article class="card">
+        <img class="photo" src="assets/coach-camp.webp" alt="Illustrated navy coach tent with gold trim, a campfire, a trail signpost, and a camp table with a map and compass" />
+        <div class="card-body">
+          <h3>We're making it easier to start a crew room</h3>
+          <p>Starting a room for your crew should be simple. We're smoothing out the setup so you can get your Pathfinders playing sooner.</p>
+          <div class="more">
+            <p>The goal: fewer steps from creating a room to inviting your crew — and straight on to the quest.</p>
+          </div>
+          <button class="toggle" type="button" aria-expanded="false">What does that mean for me? <span class="chev">▾</span></button>
+        </div>
+      </article>
+    </section>
+
+    <!-- 3 · NEXT CAMPS -->
+    <section class="stop left" id="next">
+      <div class="marker"><div class="pin pin-next"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 22V4"/><path d="M5 4c3.5-1.8 7 1.8 12 0v8c-5 1.8-8.5-1.8-12 0"/></svg></div></div>
+      <span class="stop-label label-next">Next Camps · Planned</span>
+      <h2>Next camps</h2>
+      <p class="lead">The next big stop we're heading for.</p>
+
+      <article class="card">
+        <img class="photo" src="assets/horizon.webp" alt="Illustrated Pathfinder on a rocky lookout with binoculars, looking over navy mountains toward a winding gold trail on the horizon" />
+        <div class="card-body">
+          <h3>Planning practice help when the signal drops</h3>
+          <p>Out at camp, on the road, in a hall with one bar of signal — connections come and go. We're exploring a way for Pathfinders and coaches who are already signed in to keep the app open and keep practicing when the signal drops, with their progress syncing up once they're back online.</p>
+          <div class="more">
+            <p>Signing in still needs a connection — you'd sign in while you're connected, and that part wouldn't change. And when you reconnect, syncing your progress back up is the goal — not a guarantee.</p>
+          </div>
+          <button class="toggle" type="button" aria-expanded="false">Is this one promised? <span class="chev">▾</span></button>
+        </div>
+      </article>
+    </section>
+
+    <!-- 4 · HORIZON -->
+    <section class="stop right" id="horizon">
+      <div class="marker"><div class="pin pin-far">?</div></div>
+      <span class="stop-label label-far">The Horizon · Exploring</span>
+      <h2>The horizon</h2>
+      <p class="lead">We can see it from here. We haven't packed for it yet.</p>
+
+      <article class="card">
+        <img class="photo" src="assets/patches.webp" alt="Illustrated embroidered achievement patches with gold stitching — an open book, a star, and mountain peaks — resting on a navy sash beside a camp lantern" />
+        <div class="card-body">
+          <h3>Real patches you can hold</h3>
+          <p>We're exploring real embroidered Erudoza patches. If we make them, coaches would order them for their crew.</p>
+          <div class="more">
+            <p>If this one makes it off the horizon, here's how it would work: when a Pathfinder earns an achievement in Erudoza, their coach could order the real patch that goes with it for their crew.</p>
+          </div>
+          <button class="toggle" type="button" aria-expanded="false">Who orders them? <span class="chev">▾</span></button>
+        </div>
+      </article>
+    </section>
+
+  </div>
+</main>
+
+<footer>
+  <div class="foot">
+    <h2>See you on the trail</h2>
+    <p>The trail moves as we build. When a camp is reached, its patch moves up to Basecamp — check back and watch the trail grow.</p>
+    <div class="legend" aria-label="How to read this map">
+      <span><i style="background:#177a68"></i> Reached — ready to use</span>
+      <span><i style="background:#e9b83a"></i> On the trail — being built</span>
+      <span><i style="background:#fff"></i> Next camps — planned</span>
+      <span><i style="background:transparent;border:2px dashed #8ea3c2"></i> Horizon — exploring</span>
+    </div>
+    <small>Erudoza's current direction, shown as a trail. Dates aren't posted on the trail: a camp appears here when it's truly on the way.</small>
+  </div>
+</footer>
+
+<script>
+  // Expand / collapse card details
+  document.querySelectorAll('.toggle').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var card = btn.closest('.card, .patch');
+      var open = card.classList.toggle('open');
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+  });
+  // Gold progress ribbon as you walk the page
+  var bar = document.getElementById('progressBar');
+  function updateBar(){
+    var h = document.documentElement;
+    var max = h.scrollHeight - h.clientHeight;
+    var pct = max > 0 ? (h.scrollTop / max) * 100 : 0;
+    bar.style.width = pct + '%';
+  }
+  document.addEventListener('scroll', updateBar, {passive:true});
+  updateBar();
+</script>
+</body>
+</html>
