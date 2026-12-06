@@ -80,21 +80,14 @@ export function LandingPage() {
           <div className="public-coach-copy">
             <h2 id="coach-title" className="ds-section-title">Prepare your PBE team.</h2>
             <p>Assign passages and see where each student needs practice.</p>
-            <LinkButton to="/signup" variant="ghost" className="ds-text-action">Create your club<AppIcon name="arrow" /></LinkButton>
+            <div className="public-coach-actions">
+              <LinkButton to="/signup" variant="ghost" className="ds-text-action">Create your club<AppIcon name="arrow" /></LinkButton>
+              {/* /roadmap is a standalone static page, not an app route: a plain
+                  anchor gives it a full document load. */}
+              <a className="ds-button ds-button-ghost ds-button-default ds-text-action" href="/roadmap">Road Map<AppIcon name="arrow" /></a>
+            </div>
           </div>
         </Panel>
-        <section className="public-roadmap" aria-labelledby="roadmap-title">
-          {/* /roadmap is a standalone static page, not an app route: a plain
-              anchor gives it a full document load. */}
-          <a className="public-roadmap-link" href="/roadmap">
-            <PatchArtwork className="public-roadmap-art" src="/assets/landing/roadmap-trail.webp" width={240} height={132} alt="" />
-            <span className="public-roadmap-copy">
-              <h2 id="roadmap-title" className="ds-section-title">The Trail Ahead</h2>
-              <p>See where Erudoza is going — the quests already reached, the camp we&rsquo;re building now, and what&rsquo;s still up the trail.</p>
-            </span>
-            <AppIcon name="arrow" />
-          </a>
-        </section>
       </div>
     </main>
     <AppFooter variant="public" supportEnabled />
