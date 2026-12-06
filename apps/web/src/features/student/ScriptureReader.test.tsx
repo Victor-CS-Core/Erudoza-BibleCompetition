@@ -222,3 +222,29 @@ it("shows remaining chapter verses when a refreshed assignment removes the selec
   expect(screen.getByText(verses[0].canonicalText)).toBeVisible();
   expect(screen.queryByText(verses[1].canonicalText)).not.toBeInTheDocument();
 });
+
+it("word help: marks dictionary words in the browse view only, never in the focused card passage", async () => {
+  const graceVerses: SourceUnit[] = [
+    { id: "g1", citation: "1 Peter 1:2", bookKey: "1PE", chapter: 1, verse: 2, ordinal: 1, canonicalText: "Grace and peace be multiplied to you in the knowledge of God." },
+    { id: "g2", citation: "1 Peter 1:3", bookKey: "1PE", chapter: 1, verse: 3, ordinal: 2, canonicalText: "Blessed be the God and Father of our Lord Jesus Christ." },
+  ];
+  vi.mocked(scriptureApi.assigned).mockResolvedValue({ seasonId: "season", verses: graceVerses });
+  // Browse view: "Grace" is a tappable word-help button and opens the card.
+  mount("1 Peter 1:2");
+  fireEvent.click(screen.getByRole("button", { name: "Read passage" }));
+  const wordButton = await screen.findByRole("button", { name: "Grace" });
+  fireEvent.click(wordButton);
+  expect(await screen.findByText(/free gift of love/)).toBeVisible();
+  expect(screen.getByText(/regalo de amor/)).toBeVisible();
+});
+
+it("word help: the focused card passage renders plain text with no word buttons", async () => {
+  const graceVerses: SourceUnit[] = [
+    { id: "g1", citation: "1 Peter 1:2", bookKey: "1PE", chapter: 1, verse: 2, ordinal: 1, canonicalText: "Grace and peace be multiplied to you in the knowledge of God." },
+  ];
+  vi.mocked(scriptureApi.assigned).mockResolvedValue({ seasonId: "season", verses: graceVerses });
+  mountFocused({ citation: "1 Peter 1:2" });
+  fireEvent.click(screen.getByRole("button", { name: "Read passage" }));
+  expect(await screen.findByText(graceVerses[0].canonicalText)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Grace" })).not.toBeInTheDocument();
+});

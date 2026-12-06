@@ -86,7 +86,8 @@ export function VerseBuilderInput({ tokens, selected, onChange, disabled, feedba
     <p className="er-scripture" aria-label="Your verse" aria-live="polite">
       {selected.map(id => tokens.find(t => t.index === id)?.display).join(' ') || 'Your verse will appear here.'}
     </p>
-    {feedbackSourceText && selected.length > 0 && <ul className="text-sm" data-testid="chunk-placements" aria-label="Where each phrase belongs" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 'var(--er-space-1)' }}>
+    {/* No inline margin on the list: it zeroed the parent stack's spacing step and left the list flush against the phrase chips (Koyan production QA, 2026-12-06). */}
+    {feedbackSourceText && selected.length > 0 && <ul className="text-sm" data-testid="chunk-placements" aria-label="Where each phrase belongs" style={{ listStyle: 'none', padding: 0, display: 'grid', gap: 'var(--er-space-1)' }}>
       {chunkPlacements(tokens, selected, feedbackSourceText).map((chunk, position) => <li key={`${chunk.id}-${position}`} data-testid="chunk-placement" data-placement={chunk.placement}>
         <span className={chunk.placement === 'correct-position' ? undefined : chunk.placement === 'wrong-position' ? 'diff-token diff-missed' : 'diff-token diff-extra'} style={chunk.placement === 'correct-position' ? { color: 'var(--er-success-ink)', fontWeight: 600 } : undefined}>{PLACEMENT_MARK[chunk.placement]} {PLACEMENT_LABEL[chunk.placement]}</span>
         {' — '}{chunk.display}
