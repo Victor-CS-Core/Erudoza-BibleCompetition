@@ -1,5 +1,6 @@
 import { useState } from "react";
 import dictionary from "./word-helper-dictionary.json";
+import "./word-help.css";
 
 /** Word helper (On-Device AI Feasibility Plan, Phase A — no model).
  * A small, human-reviewed dictionary of hard words from the season's
