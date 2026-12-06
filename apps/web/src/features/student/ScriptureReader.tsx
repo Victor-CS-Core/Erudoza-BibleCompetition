@@ -4,6 +4,7 @@ import { scriptureApi } from "../../api/scripture";
 import type { SourceUnit } from "../../api/types";
 import { useAuth } from "../../auth/AuthContext";
 import { Button, EmptyState, Input, LoadingState, Notice, Panel, Select } from "../../components/ui";
+import { WordHelpCard, WordHelpText, useWordHelp } from "./WordHelp";
 import "./scripture-reader.css";
 
 const PAGE_SIZE = 40;
@@ -146,6 +147,9 @@ function ScripturePassages({ verses, citation, focus, onExpandChapter, onCollaps
   // behavior the session tests have always pinned).
   const [escapedKey, setEscapedKey] = useState<string | null>(null);
   const [browseTouched, setBrowseTouched] = useState(false);
+  // Word help state lives above the focused/browse split (rules of hooks);
+  // only the browse view below renders it.
+  const wordHelp = useWordHelp();
   const focusKey = focusKeyOf(focus);
   const focused = focus ? focusVerses(verses, focus) : [];
   const browsing = escapedKey !== null && (escapedKey === focusKey || browseTouched);
@@ -173,6 +177,9 @@ function ScripturePassages({ verses, citation, focus, onExpandChapter, onCollaps
   const lastPage = Math.max(0, Math.ceil(matches.length / PAGE_SIZE) - 1);
   const currentPage = Math.min(page, lastPage);
   const visible = matches.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
+  // (Word help renders in this browse/search reading view only — the
+  // focused card passage renders plain text on purpose: Phase A honesty
+  // ruling, no definitions next to from-memory practice.)
 
   return <div className="scripture-reader-content">
     <p className="text-sm">Reading before checking an answer counts as using a study hint. Only passages assigned to you are available.</p>
@@ -193,8 +200,9 @@ function ScripturePassages({ verses, citation, focus, onExpandChapter, onCollaps
     {isSearching && <div className="scripture-reader-heading"><p className="text-sm">Search covers all your assigned passages.</p><Button size="compact" variant="ghost" onClick={() => { setBrowseTouched(true); setQuery(""); setPage(0); }}>Clear search</Button></div>}
     <p role="status" className="text-sm">{matches.length === 0 ? "No matching verses" : `${matches.length} ${matches.length === 1 ? "verse" : "verses"}${matches.length > PAGE_SIZE ? ` · Showing ${currentPage * PAGE_SIZE + 1}–${Math.min((currentPage + 1) * PAGE_SIZE, matches.length)}` : ""}`}</p>
     {matches.length === 0 && <EmptyState title="No verses match this search" description="Try different words or a book and chapter reference from your assigned passages." />}
+    {wordHelp.selected && <WordHelpCard word={wordHelp.selected.word} entry={wordHelp.selected.entry} onClose={wordHelp.close} />}
     <ol className="scripture-reader-verses" aria-label="Scripture verses">
-      {visible.map(verse => <li key={verse.id}><p className="text-sm font-medium">{verse.citation}</p><p className="er-scripture leading-relaxed">{verse.canonicalText}</p></li>)}
+      {visible.map(verse => <li key={verse.id}><p className="text-sm font-medium">{verse.citation}</p><p className="er-scripture leading-relaxed"><WordHelpText text={verse.canonicalText} onWord={wordHelp.show} /></p></li>)}
     </ol>
     {matches.length > PAGE_SIZE && <nav aria-label="Verse result pages" className="scripture-reader-heading">
       <Button variant="secondary" disabled={currentPage === 0} onClick={() => { setBrowseTouched(true); setPage(currentPage - 1); }}>Previous verses</Button>
