@@ -8,7 +8,7 @@ import { dailyActivityIncrement } from '../daily-activity';
 import { guid, loadFromResolvedSources } from './bank';
 import { resolvePbeSources, resolvePbeSessionSources, pbeAssignmentSetGuard } from './sources';
 import { gradePbe, questionView } from './grading';
-import { groupRecallEvidence } from './review';
+import { byMostRecentMiss, groupRecallEvidence } from './review';
 import { loadPbeProjections, preparePbeService, prepareRecallEvidence } from './progress';
 import { selectPbeQuestions } from './selection';
 import { isTimedPbeMode, PBE_RULE_VERSION, PBE_SCORING_VERSION } from './rules';
@@ -193,7 +193,7 @@ export async function startPbeSession(ctx: RequestContext, input: Start) {
         groups.set(entry.acceptedSequence, set);
     }
     const candidates = bank.questions.map(q => {
-            const targetIds = [...new Set(q.parts.map(part => part.targetId))], rs = targetIds.flatMap(id => reviews.has(id) ? [reviews.get(id)!] : []), failed = rs.filter(r => r.review.unresolved), served = services.get(q.id);
+            const targetIds = [...new Set(q.parts.map(part => part.targetId))], rs = targetIds.flatMap(id => reviews.has(id) ? [reviews.get(id)!] : []), failed = rs.filter(r => r.review.unresolved).sort(byMostRecentMiss), served = services.get(q.id);
             return { questionId: q.id, targetIds, sourceUnitIds: q.sourceUnitIds, sourceKind: q.sourceKind, kind: q.kind, servedCount: served?.servedCount ?? 0, lastServedAtMs: served?.lastServedAtMs ?? null, targetServedCount: Math.min(...targetIds.map(id => targets.get(id)?.servedCount ?? 0)), due: rs.some(r => r.review.unresolved || r.review.intervalIndex >= 0 && r.review.dueAtMs <= atMs), repairEligible: failed.length > 0, repairTargetIds: failed.length ? failed.map(r => r.targetId) : undefined, spacedRepair: failed.length > 0 && failed.every(r => p.recentTargets.filter(t => t.targetId !== r.targetId && t.acceptedSequence > (r.failedSequence ?? Number.MAX_SAFE_INTEGER)).length >= 2), lastQuestionId: rs.some(r => r.lastAnsweredQuestionId === q.id) ? q.id : null, alternateForm: rs.some(r => r.lastAnsweredQuestionKind !== null && r.lastAnsweredQuestionKind !== q.kind) };
         });
     // Timed runs select with the official Simulation mix; Rescue draws

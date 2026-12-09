@@ -13,6 +13,7 @@ export function LoginPage() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [remember, setRemember] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +24,7 @@ export function LoginPage() {
     setPending(true);
     setError(null);
     try {
-      const me = await login(identifier, password);
+      const me = await login(identifier, password, remember);
       navigate(me.kind === "Student" ? "/student" : "/admin");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to sign in.");
@@ -58,6 +59,7 @@ export function LoginPage() {
               <Button variant="ghost" size="compact" type="button" aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} disabled={pending} onClick={() => setShowPassword((open) => !open)}>{showPassword ? "Hide" : "Show"}</Button>
             </div>
             {capsLock && <p id="login-caps-lock" className="training-login-caps" role="status">Caps Lock is on.</p>}
+            <label htmlFor="login-remember" className="training-login-remember"><Input id="login-remember" data-testid="login-remember" type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} disabled={pending} /><span>Remember this device<small>Students stay signed in for up to 30 days, coach accounts for 7. Only on your own device — never a club, school, or family computer.</small></span></label>
             {error && <Notice id="login-error" className="training-login-error" tone="danger">{error}</Notice>}
             <Button data-testid="login-submit" className="training-login-submit" type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in"}<AppIcon name="arrow" /></Button>
           </form>

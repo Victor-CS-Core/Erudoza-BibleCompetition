@@ -112,6 +112,10 @@ it('pays half of each corrected blank’s share and re-derives mastery as partia
   expect(afterFix?.exactWording).toBe(Math.min(100, beforeWording + 6));
   expect(afterFix?.recognition).toBe(Math.max(0, beforeRecognition - 2));
   expect(afterFix?.lastAttemptId).toBe(result.attemptId);
+  // KRONO-4 Task 6: both mastery write-backs stamp lastScore — the accepted
+  // attempt's score at submit, then the fix's effective score (50) here.
+  expect(afterSubmit?.lastScore).toBe(result.score);
+  expect(afterFix?.lastScore).toBe(50);
   // The recap counts the card once as spelling-corrected.
   expect((await request(`${base}/complete`, 'POST')).status).toBe(200);
   expect((await savedSession(session.id)).recap?.spellingCorrected).toBe(1);

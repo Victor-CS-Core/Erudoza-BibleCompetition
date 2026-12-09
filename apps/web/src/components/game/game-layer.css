@@ -138,6 +138,10 @@
    practice/review (progress/action), gold for starting a fresh quest
    (the mockup's gold Start), both at the shared 44px control height. */
 .game-passage-quest__action { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; margin-left: auto; padding: 0 var(--er-space-4); border-radius: var(--er-radius-control); background: var(--er-action-blue); color: #fff; font-size: var(--er-text-sm); font-weight: 700; text-decoration: none; touch-action: manipulation; white-space: nowrap; }
+/* KRONO-89: in dark the action-blue fill brightens to #63b8bb and white
+   text on it measured 2.31:1. The design system's primary buttons flip to
+   dark text on that same fill in dark; this action follows suit. */
+[data-theme="dark"] .game-passage-quest:not(.is-not-started) .game-passage-quest__action { color: #10181a; }
 .game-passage-quest.is-not-started .game-passage-quest__action { background: var(--er-gold-fill); color: var(--er-navy-surface); }
 .game-passage-quest__action svg { width: 16px; height: 16px; flex: none; }
 

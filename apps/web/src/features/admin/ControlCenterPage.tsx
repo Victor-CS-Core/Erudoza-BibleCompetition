@@ -919,10 +919,10 @@ export default function ControlCenterPage() {
   return (
     <div className="cc-root">
       <aside className="cc-side" aria-label="Erudoza Control Center">
-        <div className="cc-brand">
+        <Link className="cc-brand" to="/admin" aria-label="Erudoza home">
           <img className="cc-mark" src="/brand/erudoza-patch-96.webp" srcSet="/brand/erudoza-patch-96.webp 96w, /brand/erudoza-patch-192.webp 192w" sizes="34px" alt="" width={34} height={34} />
           <span className="cc-brand-name">Erudoza</span>
-        </div>
+        </Link>
         <div className="cc-workspace">Control Center</div>
         <nav className="cc-nav" aria-label="Sections">
           {TABS.map(t => navLink(t, t.label))}
@@ -940,10 +940,10 @@ export default function ControlCenterPage() {
           <div className="cc-crumb">
             <AppIcon name={active.icon} /> Control Center <span className="cc-crumb-chev"><AppIcon name="chevron" /></span> <b>{active.label}</b>
           </div>
-          <div className="cc-mobile-brand">
+          <Link className="cc-mobile-brand" to="/admin" aria-label="Erudoza home">
             <img className="cc-mark" src="/brand/erudoza-patch-96.webp" srcSet="/brand/erudoza-patch-96.webp 96w, /brand/erudoza-patch-192.webp 192w" sizes="24px" alt="" width={24} height={24} />
             <span>Erudoza<small>Control Center</small></span>
-          </div>
+          </Link>
           <Link className="cc-health" to="?tab=system" aria-label={health.label}>
             <span className={`cc-dot ${health.tone}`} />{health.text}
           </Link>

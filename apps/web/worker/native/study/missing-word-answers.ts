@@ -36,11 +36,43 @@ export function isSpellingNearMiss(expectedWord: string, submittedWord: string):
   return distance <= limit && distance <= Math.ceil(longer / 3);
 }
 
-export function evaluateMissingWordAnswers(tokens: Token[], answers: MissingWordAnswer[]): {
+const QWERTY_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
+
+/** True when the two normalized words differ by exactly one substitution of
+ * neighbouring keys on the same QWERTY row. Such a substitution is also a
+ * Damerau-Levenshtein distance of 1; the named check exists so the
+ * keyboard-slip class is explicit (and pinned by tests), not emergent. */
+export function isQwertyAdjacentSubstitution(a: string, b: string): boolean {
+  if (a.length !== b.length || a === b) return false;
+  let diff = -1;
+  for (let i = 0; i < a.length; i++) { if (a[i] !== b[i]) { if (diff >= 0) return false; diff = i; } }
+  if (diff < 0) return false;
+  const x = a[diff], y = b[diff];
+  return QWERTY_ROWS.some(row => { const xi = row.indexOf(x), yi = row.indexOf(y); return xi >= 0 && yi >= 0 && Math.abs(xi - yi) === 1; });
+}
+
+/** KRONO-4 Task 8 (Easy typing): the widened slip class. A non-exact answer
+ * is forgiven — classified as a spelling slip, joining the existing second
+ * chance — when its Damerau-Levenshtein distance from the expected word is
+ * exactly 1 and both words are at least 2 letters after normalization
+ * (today's spelling class requires 3). It never changes a slot's
+ * isCorrect; with the setting on, the score seam below pays a forgiven
+ * slot half its blank at first grading (approved by Victor 2026-12-07). */
+export function isEasyTypingForgiven(expectedWord: string, submittedWord: string): boolean {
+  const a = normalizeSpellingWord(expectedWord), b = normalizeSpellingWord(submittedWord);
+  if (!a || !b || a === b) return false;
+  if (Math.min(a.length, b.length) < 2) return false;
+  return spellingEditDistance(a, b) === 1 || isQwertyAdjacentSubstitution(a, b);
+}
+
+export function evaluateMissingWordAnswers(tokens: Token[], answers: MissingWordAnswer[], options?: { easyTyping?: boolean }): {
   isCorrect: boolean;
   results: MissingWordResult[];
   score: number;
   evaluationCode: 'ExactMatch' | 'PartialMatch' | 'Incorrect';
+  /** How many slots owe their spelling classification to Easy typing alone
+   * (they would not be spelling slips under the standard rule). */
+  easyTypingForgiven: number;
 } {
   const tokenIndices = new Set<number>();
   for (const token of tokens) {
@@ -61,15 +93,27 @@ export function evaluateMissingWordAnswers(tokens: Token[], answers: MissingWord
   }
   if (submitted.size !== hidden.length) throw new Error('Invalid missing-word answers.');
 
+  let easyTypingForgiven = 0;
   const results = hidden.map(token => {
     const text = submitted.get(token.index)!;
     const normalizedExpected = normalizeText(token.text);
     const isCorrect = normalizedExpected.length > 0
       ? normalizeText(text).length > 0 && normalizeText(text) === normalizedExpected
       : text.trim().length > 0 && text.trim() === token.text.trim();
-    return { index: token.index, isCorrect, expected: token.text, spelling: !isCorrect && isSpellingNearMiss(token.text, text) };
+    const standardSlip = !isCorrect && isSpellingNearMiss(token.text, text);
+    const forgiven = !isCorrect && !standardSlip && options?.easyTyping === true && isEasyTypingForgiven(token.text, text);
+    if (forgiven) easyTypingForgiven++;
+    return { index: token.index, isCorrect, expected: token.text, spelling: standardSlip || forgiven };
   });
   const isCorrect = results.every(result => result.isCorrect);
-  const score = results.length ? Math.round(results.filter(result => result.isCorrect).length / results.length * 100) : 0;
-  return { isCorrect, results, score, evaluationCode: isCorrect ? 'ExactMatch' : score >= 50 ? 'PartialMatch' : 'Incorrect' };
+  // Score seam (approved 2026-12-07): each Easy-typing-forgiven blank
+  // contributes one half — the same partial credit the spelling-fix path
+  // pays for a corrected slip (routes.ts effectiveScore formula). The
+  // counter is 0 whenever the setting is off, so untouched sessions score
+  // exactly as before; standard spelling slips are NOT seam-paid (they
+  // still earn their half only by retyping correctly). The adjusted score
+  // is written into attempt.score by the caller, so mastery, nextReview
+  // and lastScore consume it at face value; evaluationCode follows it.
+  const score = results.length ? Math.round((results.filter(result => result.isCorrect).length + easyTypingForgiven / 2) / results.length * 100) : 0;
+  return { isCorrect, results, score, evaluationCode: isCorrect ? 'ExactMatch' : score >= 50 ? 'PartialMatch' : 'Incorrect', easyTypingForgiven };
 }

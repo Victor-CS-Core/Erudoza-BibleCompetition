@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { localSpeechPort, readTwice, type SpeechPort } from './pbeSpeech';
+import { hearAnswer, localSpeechPort, readTwice, type SpeechPort } from './pbeSpeech';
 
 it('waits for two complete readings', async () => {
   const ends: (() => void)[] = [];
@@ -35,4 +35,21 @@ it('waits for voiceschanged and accepts only a local voice', async () => {
   voices = [{ localService: true } as SpeechSynthesisVoice];
   events.dispatchEvent(new Event('voiceschanged'));
   await expect(pending).resolves.not.toBeNull();
+});
+
+it('KRONO-4 Task 9: hearAnswer speaks the text once and resolves', async () => {
+  const spoken: string[] = [];
+  const port: SpeechPort = { speak: (text, end) => { spoken.push(text); end(); }, cancel: vi.fn() };
+  await expect(hearAnswer('Genesis 1:1. In the beginning.', Promise.resolve(port))).resolves.toBeUndefined();
+  expect(spoken).toEqual(['Genesis 1:1. In the beginning.']);
+});
+
+it('KRONO-4 Task 9: hearAnswer resolves silently with no voice, empty text, or a speech error', async () => {
+  await expect(hearAnswer('Anything.', Promise.resolve(null))).resolves.toBeUndefined();
+  const failing: SpeechPort = { speak: (_t, _e, error) => error(), cancel: vi.fn() };
+  await expect(hearAnswer('Anything.', Promise.resolve(failing))).resolves.toBeUndefined();
+  const spoken: string[] = [];
+  const port: SpeechPort = { speak: text => { spoken.push(text); }, cancel: vi.fn() };
+  await expect(hearAnswer('   ', Promise.resolve(port))).resolves.toBeUndefined();
+  expect(spoken).toEqual([]);
 });

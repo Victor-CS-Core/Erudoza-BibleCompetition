@@ -8,6 +8,7 @@ import { StudyPage } from './StudyPage';
 import { pbeAskType } from './PbeStudyPage';
 import type { PbePresentationState, PbeResumedSession } from '../../api/pbeTypes';
 vi.mock('../../auth/AuthContext', () => ({ useAuth: () => ({ me: { organizationId: 'org', userId: 'student' } }) }));
+vi.mock('../study/pbeSpeech', async importOriginal => { const actual = await importOriginal<typeof import('../study/pbeSpeech')>(); return { ...actual, hearAnswer: vi.fn().mockResolvedValue(undefined) }; });
 const saved: PbeResumedSession = { session: { id: 'pbe-session', seasonId: 'season', format: 'Pbe', mode: 'Practice', status: 'Active', targetCardCount: 2 }, card: { id: 'card', sessionId: 'pbe-session', format: 'Pbe', sequence: 1, total: 2, assisted: false, question: { id: 'question', version: 1, prompt: 'Name both labels.', reference: 'GEN 1:1', kind: 'List', partPoints: [1, 1], points: 2, durationSeconds: 30 } }, attempt: null, summary: null };
 const result = { attemptId: 'attempt', earnedPoints: 1, availablePoints: 2, expectedParts: ['Alpha', 'Beta'], sourceEvidence: 'Alpha and Beta', citation: 'GEN 1:1', unaided: false, acceptedAtUtc: '2026-09-12T00:00:00.000Z', acceptedSequence: 1, alreadyProcessed: false };
 function mount(path: string) { const router = createMemoryRouter([{ path: '/student/study', element: <StudyPage /> }, { path: '/student/sessions/:sessionId/recap', element: <p>Saved recap</p> }], { initialEntries: [path] }); render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RouterProvider router={router}/></QueryClientProvider>); return router; }
@@ -447,4 +448,29 @@ it('still starts rehearsal automatically without a review entry screen', async (
     mount('/student/study?seasonId=season&format=Pbe&mode=Simulation');
     await waitFor(() => expect(api.startSession).toHaveBeenCalledWith('season', 'Simulation', expect.objectContaining({ clientStartId: expect.any(String) }), 'Pbe'));
     expect(screen.queryByRole('heading', { name: 'Protect what you’ve learned' })).not.toBeInTheDocument();
+});
+
+it('KRONO-4 Task 9: with Hear the answer on, the untimed reveal speaks the expected answer once', async () => {
+    const { hearAnswer } = await import('../study/pbeSpeech');
+    vi.mocked(hearAnswer).mockClear();
+    localStorage.setItem('erudoza:hear-answer', '1');
+    mount('/student/study?sessionId=pbe-session&format=Memory');
+    fireEvent.change(await screen.findByLabelText('Answer 1'), { target: { value: 'Alpha' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check answer' }));
+    await screen.findByText('1 / 2 points');
+    await waitFor(() => expect(hearAnswer).toHaveBeenCalledTimes(1));
+    expect(hearAnswer).toHaveBeenCalledWith('GEN 1:1. Alpha. Beta');
+    localStorage.removeItem('erudoza:hear-answer');
+});
+
+it('KRONO-4 Task 9: with the preference off (the default), the reveal stays silent', async () => {
+    const { hearAnswer } = await import('../study/pbeSpeech');
+    vi.mocked(hearAnswer).mockClear();
+    localStorage.removeItem('erudoza:hear-answer');
+    mount('/student/study?sessionId=pbe-session&format=Memory');
+    fireEvent.change(await screen.findByLabelText('Answer 1'), { target: { value: 'Alpha' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check answer' }));
+    await screen.findByText('1 / 2 points');
+    expect(screen.getByRole('button', { name: 'Hear the answer' })).toHaveAttribute('aria-pressed', 'false');
+    expect(hearAnswer).not.toHaveBeenCalled();
 });

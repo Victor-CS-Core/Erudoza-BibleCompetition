@@ -182,7 +182,7 @@ function ProfileEditor({ profile: value, refreshing, refresh }: { profile: MyPro
       className="profile-header-card"
       name={profile.displayName}
       avatar={null}
-      xp={today.data ? { total: today.data.xp.total, xpIntoLevel: today.data.xp.xpIntoLevel, xpForNext: today.data.xp.xpForNext, nextLevelName: nextLevelName(today.data.xp.level), level: today.data.xp.level, levelName: today.data.xp.levelName } : null}
+      xp={today.data?.xp ? { total: today.data.xp.total, xpIntoLevel: today.data.xp.xpIntoLevel, xpForNext: today.data.xp.xpForNext, nextLevelName: nextLevelName(today.data.xp.level), level: today.data.xp.level, levelName: today.data.xp.levelName } : null}
       streak={today.data?.streak?.current}
       streakState={today.data ? (today.data.streakNudge || today.data.streak?.state === "paused" ? "paused" : today.data.streak?.state === "active" ? "active" : "none") : undefined}
       seasonLabel={today.data?.seasonName || undefined}
@@ -193,7 +193,7 @@ function ProfileEditor({ profile: value, refreshing, refresh }: { profile: MyPro
         <div className="figure-actions"><Button size="compact" onClick={() => navigate('Character')}>Edit</Button><Button size="compact" variant="secondary" onClick={() => navigate('Share')}>Share</Button></div>
       </div>
     </PlayerCard>
-    <ProfileSashStrip appearance={config} name={profile.displayName} level={today.data ? `Level ${today.data.xp.level} · ${today.data.xp.levelName}` : null} onEdit={() => navigate('Character')} onShare={() => navigate('Share')} onOpenFullscreen={openFullscreen} onError={setRenderError}/>
+    <ProfileSashStrip appearance={config} name={profile.displayName} level={today.data?.xp ? `Level ${today.data.xp.level} · ${today.data.xp.levelName}` : null} onEdit={() => navigate('Character')} onShare={() => navigate('Share')} onOpenFullscreen={openFullscreen} onError={setRenderError}/>
     {unavailable && <Notice><p>Some selected Achievement patches, attire, or character options are no longer available to your account. Remove those choices to keep editing the rest of your profile.</p><Button variant="secondary" disabled={save.isPending || reloading} onClick={removeUnavailable}>Remove unavailable choices</Button></Notice>}
     {saveError && <Notice tone="danger"><p>{saveError}</p><p>Your changes are still here.{conflict ? ' Reload the saved profile before making a new save.' : ' Review your choices and try again.'}</p>{conflict && <Button variant="secondary" disabled={save.isPending} onClick={() => setConfirmReload(true)}>Reload saved profile</Button>}</Notice>}
     {renderError && <Notice tone="danger"><p>{renderError}</p><Button variant="secondary" onClick={() => { setRenderError(''); setRendererVersion(version => version + 1); }}>Retry artwork</Button></Notice>}

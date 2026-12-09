@@ -61,8 +61,8 @@ export const api = {
   deleteNotebookEntry: (orgId: string, id: string, version: number) => request<import('./types').StudyNotebook>(`/api/v1/organizations/${orgId}/library/notebook/entries/${encodeURIComponent(id)}?version=${version}`, { method: 'DELETE' }),
   library: (orgId: string) => request<import("./types").ScriptureLibrary>(`/api/v1/organizations/${orgId}/library`),
   libraryChapter: (orgId: string, contentPackId: string, chapter: number) => request<SourceUnit[]>(`/api/v1/organizations/${orgId}/library/books/${encodeURIComponent(contentPackId)}/chapters/${chapter}`),
-  login: (identifier: string, password: string) =>
-    request<Me>("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ identifier, password }) }),
+  login: (identifier: string, password: string, remember = false) =>
+    request<Me>("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ identifier, password, remember }) }),
   logout: () => request<void>("/api/v1/auth/logout", { method: "POST" }),
   me: () => request<Me>("/api/v1/me"),
   organization: (orgId: string) => request<Organization>(`/api/v1/organizations/${orgId}`),
@@ -135,10 +135,11 @@ export const api = {
   markNotificationsRead: () => request<{ unreadCount: number }>("/api/v1/profile/me/notifications/read", { method: "POST" }),
   markNotificationRead: (id: string) => request<{ unreadCount: number }>("/api/v1/profile/me/notifications/read", { method: "POST", body: JSON.stringify({ id }) }),  assignMyself: (orgId: string, seasonId: string, body: { type: string; contentPackId: string; range: import("./types").PassageRange }, signal?: AbortSignal) => request<import("./types").Assignment>(`/api/v1/organizations/${orgId}/seasons/${seasonId}/my-assignments`, { method: "POST", body: JSON.stringify(body), signal }),
   removeMyAssignment: (orgId: string, seasonId: string, assignmentId: string) => request<void>(`/api/v1/organizations/${orgId}/seasons/${seasonId}/my-assignments/${assignmentId}`, { method: "DELETE" }),
+  setMyAssignmentRole: (orgId: string, seasonId: string, assignmentId: string, type: string, signal?: AbortSignal) => request<void>(`/api/v1/organizations/${orgId}/seasons/${seasonId}/my-assignments/${assignmentId}/role`, { method: "PUT", body: JSON.stringify({ type }), signal }),
   activate: (orgId: string, seasonId: string) =>
     request<{ activated: boolean; blockingProblems: string[] }>(`/api/v1/organizations/${orgId}/seasons/${seasonId}/activate`, { method: "POST" }),
-  startSession: (seasonId: string, mode: "Practice" | "Simulation" | "Review" | "Rescue" | "Checkpoint" | "MockHalf" | "MockFull" = "Practice", training?: StartTrainingContext, format: "Memory" | "Pbe" = "Memory", memoryChallenge?: "Warmup" | "Advanced", selection?: import("./pbeTypes").PbeSessionSelection, passageScope?: { assignmentId: string } | { knowledgeUnitId: string }) =>
-    request<Session>("/api/v1/study/sessions", { method: "POST", body: JSON.stringify({ seasonId, mode, format, ...(memoryChallenge ? {memoryChallenge} : {}), ...(training ? { training } : {}), ...selection, ...(passageScope ? { passageScope } : {}) }) }),
+  startSession: (seasonId: string, mode: "Practice" | "Simulation" | "Review" | "Rescue" | "Checkpoint" | "MockHalf" | "MockFull" = "Practice", training?: StartTrainingContext, format: "Memory" | "Pbe" = "Memory", memoryChallenge?: "Warmup" | "Advanced", selection?: import("./pbeTypes").PbeSessionSelection, passageScope?: { assignmentId: string } | { knowledgeUnitId: string }, easyTyping?: boolean) =>
+    request<Session>("/api/v1/study/sessions", { method: "POST", body: JSON.stringify({ seasonId, mode, format, ...(memoryChallenge ? {memoryChallenge} : {}), ...(training ? { training } : {}), ...selection, ...(passageScope ? { passageScope } : {}), ...(easyTyping !== undefined ? { easyTyping } : {}) }) }),
   nextPbeCard: (sessionId:string) => request<import('./pbeTypes').PbeSessionCard|import('./pbeTypes').PbeNextBreak>(`/api/v1/study/sessions/${sessionId}/next`),
   resumePbeBreak: (sessionId:string) => request<import('./pbeTypes').PbeSessionCard>(`/api/v1/study/sessions/${sessionId}/break`,{method:'POST',body:JSON.stringify({})}),
   submitPbeAttempt: (sessionId:string, body:import('./pbeTypes').PbeSubmission) => request<import('./pbeTypes').PbeAttemptResult>(`/api/v1/study/sessions/${sessionId}/attempts`,{method:'POST',body:JSON.stringify(body)}),
@@ -146,7 +147,7 @@ export const api = {
   pbeTimedStatus: (sessionId:string, questionId?:string) => request<import('./pbeTypes').PbePresentationState|import('./pbeTypes').PbeTimedReceipt|import('./pbeTypes').PbeInterruptionStatus>(`/api/v1/study/sessions/${sessionId}/timed${questionId?`?questionId=${encodeURIComponent(questionId)}`:''}`),
   pbeSource: (sessionId:string, challengeCardId:string) => request<{assisted:true;sources:{citation:string;canonicalText:string}[]}>(`/api/v1/study/sessions/${sessionId}/source`,{method:'POST',body:JSON.stringify({challengeCardId})}),
   resumeSession: (sessionId: string) => request<import("./types").ResumedSession>(`/api/v1/study/sessions/${sessionId}`),
-  nextCard: (sessionId: string) => request<ChallengeCard>(`/api/v1/study/sessions/${sessionId}/next`),
+  nextCard: (sessionId: string, clozeDensity?: "some" | "most" | "every") => request<ChallengeCard>(`/api/v1/study/sessions/${sessionId}/next${clozeDensity ? `?clozeDensity=${clozeDensity}` : ""}`),
   submitAttempt: (
     sessionId: string,
     body: import('./types').SubmitAttemptBody,

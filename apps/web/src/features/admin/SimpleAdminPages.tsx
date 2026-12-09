@@ -149,7 +149,7 @@ export function StudentsPage() {
   </div>;
 }
 
-const assignmentLabels: Record<string, string> = { PrimarySpecialist: "Specialist", RequiredCoverage: "Required coverage", OptionalReview: "Optional review" };
+const assignmentLabels: Record<string, string> = { PrimarySpecialist: "Required", RequiredCoverage: "Required", OptionalReview: "Optional review" };
 
 export function AssignmentsPage() {
   const { me } = useAuth();

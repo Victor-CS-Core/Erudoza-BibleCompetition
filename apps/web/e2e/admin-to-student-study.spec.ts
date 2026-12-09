@@ -33,7 +33,7 @@ test("coach activates a season and student submits a correct real activity with 
   expect((await json<SeasonScope>(page.request, scopePath)).packs).toEqual([singleVerse]);
   await page.goto(`/admin/seasons/${seasonId}?step=students&studentId=${student.userId}`);
   await expect(page.getByText("Only the saved season selection is available.", { exact: true })).toBeVisible();
-  await page.getByRole("checkbox", { name: "Chapter 1", exact: true }).check();
+  await page.getByRole("button", { name: /^Chapter 1\b/ }).click();
   await page.getByRole("button", { name: "Save assignments", exact: true }).click();
   await expect(page.getByText("Assignments saved.", { exact: true })).toBeVisible();
   const assignments = await json<Assignment[]>(page.request, `${org}/seasons/${seasonId}/assignments`);
@@ -55,14 +55,15 @@ test("coach activates a season and student submits a correct real activity with 
   await expect(page.getByTestId("debug-answer")).toHaveCount(0);
   await answerCard(page, card, units);
   await page.getByTestId("submit-answer").click();
-  await expect(page.getByTestId("challenge-feedback").getByRole("heading", { name: "Well remembered" })).toBeVisible();
+  await expect(page.getByTestId("challenge-feedback").getByText("Well remembered", { exact: true })).toBeVisible();
   await expect(page.getByTestId("feedback-source")).toHaveText(source);
   await expect(page.getByTestId("submit-answer")).toBeDisabled();
   await page.reload();
-  await expect(page.getByTestId("challenge-feedback").getByRole("heading", { name: "Well remembered" })).toBeVisible();
+  await expect(page.getByTestId("challenge-feedback").getByText("Well remembered", { exact: true })).toBeVisible();
   await page.getByTestId("complete-session").click();
   await expect(page).toHaveURL(/\/student\/sessions\/[^/]+\/recap/);
-  await expect(page.getByText("1 correct from 1 accepted attempts", { exact: false })).toBeVisible();
+  const correctTile = page.locator('dl[aria-label="Session XP tally"] div').filter({ has: page.locator("dt", { hasText: "Correct answers" }) });
+  await expect(correctTile.locator("dd")).toHaveText("1");
   await page.getByRole("link", { name: "View current progress", exact: true }).click();
   await expect(page.getByTestId("progress-attempts")).not.toHaveText("0");
 });

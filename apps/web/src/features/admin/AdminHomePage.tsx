@@ -72,7 +72,7 @@ export function AdminHomePage() {
   if (idleStudents.length) attention.push({ key: "idle", icon: "users", text: `${idleStudents.length} ${idleStudents.length === 1 ? "student hasn't" : "students haven't"} practiced this week.`, to: "/admin#coach-insights" });
   if (notStartedStudentIds.size) attention.push({ key: "not-started", icon: "flag", text: `${notStartedStudentIds.size} ${notStartedStudentIds.size === 1 ? "student hasn't" : "students haven't"} started the assigned passage yet.`, to: `/admin/students?filter=not-started&seasonId=${selected?.id ?? ""}` });
 
-  return <div>
+  return <div className="training-page">
     <PageHeader title="Season overview" description={`Manage your ${formatName} season and see which students need practice.`} action={<LinkButton data-testid="create-season" to="/admin/seasons/new">Create season</LinkButton>} />
     {seasons.isPending ? <Notice>Loading seasons…</Notice> : seasons.isError ? <Notice tone="danger"><p>Seasons could not load.</p><Button variant="secondary" onClick={() => void seasons.refetch()}>Try again</Button></Notice> : !selected ? <Panel className="training-empty"><h2>Your team’s season</h2><p>No seasons yet. Create a season to define Scripture scope and assign your students.</p></Panel> : <>
       <div className="training-season-toolbar"><label className="training-season-picker" htmlFor="overview-season"><span>Season</span><Select id="overview-season" value={selected.id} onChange={(e) => setSelectedId(e.target.value)}>{seasons.data?.map((s) => <option value={s.id} key={s.id}>{s.name}</option>)}</Select></label><div className="training-season-meta"><SeasonStatusBadge status={selected.status} /><Link to={`/admin/seasons/${selected.id}`}>Manage season →</Link></div></div>

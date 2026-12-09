@@ -31,6 +31,9 @@
 .training-login-help a:visited { color:var(--er-teal); }
 .training-login-help a:hover { text-decoration-thickness:2px; }
 .training-login-caps { margin:8px 0 0; color:var(--er-warning-ink); font-size:var(--er-text-sm); }
+.training-login-remember { display:flex; gap:0.6rem; align-items:flex-start; margin-top:16px; min-height:44px; cursor:pointer; }
+.training-login-remember input[type="checkbox"] { width:1.1rem; height:1.1rem; margin-top:0.15rem; flex:none; accent-color:currentColor; }
+.training-login-remember small { display:block; margin-top:2px; color:var(--er-muted-ink); font-size:var(--er-text-xs); font-weight:400; line-height:1.45; }
 @media(max-width:1000px) { .training-login-hero { padding:32px; } .training-login-main { padding-inline:32px; } }
 @media(max-width:760px) {
   .training-login { display:flex; flex-direction:column; }

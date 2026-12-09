@@ -10,6 +10,26 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
+<script>
+  // KRONO-88: follow the app's theme preference, not just the OS. Same
+  // storage key and resolution as the app (src/theme.ts): a pinned
+  // light/dark wins; "system" or no saved choice follows the OS setting.
+  (function () {
+    function resolveTheme() {
+      var saved = null;
+      try { saved = localStorage.getItem("erudoza:theme"); } catch (e) {}
+      if (saved === "light" || saved === "dark") return saved;
+      return window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    function applyTheme() {
+      var theme = resolveTheme();
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.style.colorScheme = theme;
+    }
+    applyTheme();
+    window.addEventListener("storage", function (event) { if (event.key === "erudoza:theme") applyTheme(); });
+  })();
+</script>
 <style>
   :root{
     --navy:#0f2340; --navy-2:#162f55; --navy-deep:#0a1830;
@@ -22,13 +42,11 @@
     --shadow:0 10px 30px rgba(15,35,64,.14);
     --radius-lg:28px; --radius-md:20px;
   }
-  @media (prefers-color-scheme: dark){
-    :root{
+  :root[data-theme="dark"]{
       --cream:#0a1830; --paper:#0f2340; --card:#16294d; --sand:#1b335c;
       --ink:#f4ecd8; --ink-soft:#c3cddd; --line:#2a4470;
       --teal-light:#143d4a; --gold-soft:#3a2f12;
       --shadow:0 10px 30px rgba(0,0,0,.35);
-    }
   }
   *{box-sizing:border-box}
   html{scroll-behavior:smooth}
@@ -45,6 +63,11 @@
   .hero-art{position:relative}
   .hero-art img{width:100%; height:clamp(240px,52vw,460px); object-fit:cover; object-position:center 58%}
   .hero-art::after{content:""; position:absolute; inset:auto 0 0 0; height:54px; background:linear-gradient(to bottom, transparent, var(--navy-deep))}
+  /* KRONO-90: day/night art pairs follow the app theme (KRONO-88 boot script
+     sets data-theme before paint); exactly one of each pair is displayed. */
+  img.art-dark{display:none}
+  [data-theme="dark"] img.art-dark{display:block}
+  [data-theme="dark"] img.art-light{display:none}
   .home-link{position:absolute; top:14px; left:14px; z-index:5; display:inline-flex; align-items:center; min-height:48px; padding:10px 16px; border-radius:999px; background:rgba(10,24,48,.55); border:1.5px solid rgba(255,255,255,.35); color:#fff; font-weight:900; font-size:14.5px; text-decoration:none; backdrop-filter:blur(3px)}
   .home-link:active{transform:scale(.98)}
   .hero-copy{padding:6px 18px 26px; text-align:center; max-width:760px; margin:0 auto}
@@ -110,12 +133,14 @@
   @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(233,184,58,.45)}50%{box-shadow:0 0 0 10px rgba(233,184,58,0)}}
 
   .stop-label{display:inline-flex; align-items:center; gap:8px; font-weight:900; font-size:13px; letter-spacing:.12em; text-transform:uppercase; padding:8px 13px; border-radius:999px; margin-bottom:12px}
-  .label-done{background:var(--teal-light); color:var(--teal)}
-  @media (prefers-color-scheme: dark){ .label-done{color:#7fe0c3} }
+  /* KRONO-88: the label text uses a deeper teal than --teal — #177a68 on
+     #d9f0e6 measured 4.37:1; #106a54 measures ~5.5:1 (WCAG AA). */
+  .label-done{background:var(--teal-light); color:#106a54}
+  [data-theme="dark"] .label-done{color:#7fe0c3}
   .label-now{background:var(--gold-soft); color:#7a5a00}
-  @media (prefers-color-scheme: dark){ .label-now{color:var(--gold-2)} }
+  [data-theme="dark"] .label-now{color:var(--gold-2)}
   .label-next{background:#e6ecf7; color:var(--navy)}
-  @media (prefers-color-scheme: dark){ .label-next{background:#223a66; color:#cfe0ff} }
+  [data-theme="dark"] .label-next{background:#223a66; color:#cfe0ff}
   .label-far{background:transparent; border:1.5px dashed var(--line); color:var(--ink-soft)}
 
   .stop h2{font-size:clamp(30px,7vw,40px); font-weight:700; margin-bottom:8px}
@@ -124,6 +149,10 @@
   /* cards */
   .card{background:var(--card); border:1px solid var(--line); border-radius:var(--radius-lg); overflow:hidden; box-shadow:var(--shadow); margin-top:18px; text-align:left}
   .card img.photo{width:100%; height:210px; object-fit:cover}
+  /* KRONO-90: the patches banner is composed at 3:1 on the page's own navy;
+     contain shows the full trio at any card width, and the letterbox bars
+     are that same navy, so the patches read as laid on navy cloth. */
+  .card img.photo-contain{object-fit:contain; background:#0a1830}
   @media(min-width:760px){ .card img.photo{height:230px} }
   .card-body{padding:20px 20px 22px}
   .card h3{font-size:23px; font-weight:600; margin-bottom:6px}
@@ -174,12 +203,12 @@
     .card, .patch{transition:transform .25s ease, box-shadow .25s ease}
     .card:hover, .patch:hover{transform:translateY(-4px); box-shadow:0 18px 38px rgba(15,35,64,.20)}
   }
-  @media (prefers-color-scheme: dark) and (hover:hover) and (pointer:fine) and (prefers-reduced-motion: no-preference){
-    .card:hover, .patch:hover{box-shadow:0 16px 38px rgba(0,0,0,.45)}
+  @media (hover:hover) and (pointer:fine) and (prefers-reduced-motion: no-preference){
+    [data-theme="dark"] .card:hover, [data-theme="dark"] .patch:hover{box-shadow:0 16px 38px rgba(0,0,0,.45)}
   }
   /* shipped / ready-to-use cards read as "done" with a green outline */
   #basecamp .patch{border:2px solid var(--teal)}
-  @media (prefers-color-scheme: dark){ #basecamp .patch{border-color:#2fae8f} }
+  [data-theme="dark"] #basecamp .patch{border-color:#2fae8f}
 
   /* patch badges for shipped */
   .patches{display:grid; grid-template-columns:1fr; gap:14px; margin-top:18px}
@@ -221,7 +250,8 @@
 <header class="hero">
   <a class="home-link" href="/">← Back to Erudoza home</a>
   <div class="hero-art">
-    <img src="assets/hero-trail.webp" alt="Illustrated winding gold trail through green hills and pine forest, past tents and campfires, toward navy mountains and a rising sun" />
+    <img class="art-light" src="assets-v2/journey-hero-1440.webp" alt="Painted mountain lake beneath snow-capped peaks, an open Bible, compass and gold neckerchief on the rocks, and a winding trail climbing to a small camp — the same artwork as Erudoza’s training home" />
+    <img class="art-dark" src="assets-v2/journey-hero-dark-1440.webp" alt="Painted mountain lake beneath snow-capped peaks, an open Bible, compass and gold neckerchief on the rocks, and a winding trail climbing to a small camp — the same artwork as Erudoza’s training home" />
   </div>
   <div class="hero-copy">
     <span class="hero-badge">
@@ -303,7 +333,8 @@
       <p class="lead">This is the stretch we're building today.</p>
 
       <article class="card">
-        <img class="photo" src="assets/coach-camp.webp" alt="Illustrated navy coach tent with gold trim, a campfire, a trail signpost, and a camp table with a map and compass" />
+        <img class="photo art-light" src="assets-v2/team-practice-hero-1440.webp" alt="Painted crew of Pathfinders studying together around a picnic table beside a mountain lake" />
+        <img class="photo art-dark" src="assets-v2/team-practice-hero-dark-1440.webp" alt="Painted crew of Pathfinders studying together around a picnic table beside a mountain lake" />
         <div class="card-body">
           <h3>We're making it easier to start a crew room</h3>
           <p>Starting a room for your crew should be simple. We're smoothing out the setup so you can get your Pathfinders playing sooner.</p>
@@ -323,7 +354,8 @@
       <p class="lead">The next big stop we're heading for.</p>
 
       <article class="card">
-        <img class="photo" src="assets/horizon.webp" alt="Illustrated Pathfinder on a rocky lookout with binoculars, looking over navy mountains toward a winding gold trail on the horizon" />
+        <img class="photo art-light" src="assets-v2/coach-guide-960.webp" style="object-position:center 38%" alt="Painted lantern, open Bible, compass and gold neckerchief resting on the rocks above a mountain lake at sunrise" />
+        <img class="photo art-dark" src="assets-v2/coach-guide-dark-960.webp" style="object-position:center 38%" alt="Painted lantern, open Bible, compass and gold neckerchief resting on the rocks above a mountain lake at sunrise" />
         <div class="card-body">
           <h3>Planning practice help when the signal drops</h3>
           <p>Out at camp, on the road, in a hall with one bar of signal — connections come and go. We're exploring a way for Pathfinders and coaches who are already signed in to keep the app open and keep practicing when the signal drops, with their progress syncing up once they're back online.</p>
@@ -343,7 +375,7 @@
       <p class="lead">We can see it from here. We haven't packed for it yet.</p>
 
       <article class="card">
-        <img class="photo" src="assets/patches.webp" alt="Illustrated embroidered achievement patches with gold stitching — an open book, a star, and mountain peaks — resting on a navy sash beside a camp lantern" />
+        <img class="photo photo-contain" src="assets-v2/patches-banner.webp" alt="Three of Erudoza’s real embroidered achievement patches on deep navy — a flame over an open book, mountain peaks over a lake, and a white quill" />
         <div class="card-body">
           <h3>Real patches you can hold</h3>
           <p>We're exploring real embroidered Erudoza patches. If we make them, coaches would order them for their crew.</p>

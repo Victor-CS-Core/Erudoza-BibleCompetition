@@ -406,6 +406,31 @@ describe("Study submission recovery", () => {
     vi.mocked(api.nextCard).mockResolvedValue({ id: "card-1", sessionId: "session-1", activityType: "MissingWords", citation: "Daniel 1:1", prompt: "____", tokens: [{index:2,display:"____",hidden:true}], sequence: 1, total: 2 });
     vi.mocked(api.submitAttempt).mockResolvedValue({ attemptId: "attempt-1", isCorrect: true, evaluationResult: "Correct", canonicalAnswer: "answer", citation: "Daniel 1:1", sourceText: "answer", masteryLevel: "Learning", exactWordingScore: 18, skillKey: "exactWording", skillLabel: "Exact wording", skillScore: 18, reviewDueAtUtc: null, alreadyProcessed: false });
   });
+  it("KRONO-4 Task 8: Easy typing toggle persists per student and is carried on the next session start", async () => {
+    localStorage.clear();
+    localStorage.setItem("erudoza:easy-typing:student", "1");
+    renderStudy("/student/study?mode=Practice&format=Memory");
+    const toggle = await screen.findByRole("button", { name: "Easy typing" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/half marks right away plus the spelling second chance/)).toBeInTheDocument();
+    // The saved preference was carried on the session start itself.
+    expect(api.startSession).toHaveBeenCalledWith("season-1", "Practice", expect.anything(), "Memory", undefined, undefined, undefined, true);
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(localStorage.getItem("erudoza:easy-typing:student")).toBe("0");
+  });
+
+  it("KRONO-4: cloze density control locks Every word in Warmup, persists the choice, and sends it on the next fetch", async () => {
+    localStorage.clear();
+    vi.mocked(api.nextCard).mockResolvedValue({ id: "card-1", sessionId: "session-1", activityType: "MissingWords", citation: "Daniel 1:1", prompt: "____", tokens: [{ index: 2, display: "____", hidden: true }], sequence: 1, total: 2, generatorVersion: "memory-v3", evidenceProfile: "memory-cued-v3" });
+    renderStudy("/student/study?mode=Practice&format=Memory");
+    expect(await screen.findByTestId("cloze-density")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Every word" })).toBeDisabled();
+    expect(screen.getByText(/Every word unlocks in Advanced quests/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Most words" }));
+    expect(screen.getByRole("button", { name: "Most words" })).toHaveAttribute("aria-pressed", "true");
+    expect(localStorage.getItem("erudoza:cloze-density:student")).toBe("most");
+  });
   it("submits adjacent indexed blanks without the separate textarea and shows only accepted slot feedback", async () => {
     const tokens = [{index:0,display:'He',hidden:false},{index:2,display:'____',hidden:true},{index:3,display:'____',hidden:true}];
     vi.mocked(api.nextCard).mockResolvedValue({id:'card-1',sessionId:'session-1',activityType:'MissingWords',citation:'Esther 1:22',prompt:'He ____ ____',tokens,sequence:1,total:2});
@@ -990,6 +1015,25 @@ describe("StudyPage word-level answer diff", () => {
     expect(screen.getByTestId("answer-diff-summary")).toHaveTextContent("1 missed word is underlined");
     // The highlighted verse replaces the plain correct-text block.
     expect(screen.getByTestId("feedback-source").querySelector(".diff-missed")?.textContent).toBe("out");
+  });
+
+  it("KRONO-4 Task 7: shows the server score verbatim and the diff word count beside it", async () => {
+    vi.mocked(api.submitAttempt).mockResolvedValue({
+      attemptId: "a3", isCorrect: false, score: 82, evaluationResult: "Partial",
+      canonicalAnswer: "went out to him and were baptized",
+      citation: "Mark 1:5", sourceText: "went out to him and were baptized",
+      submittedAnswer: "went to him and were baptized",
+      masteryLevel: "Learning", exactWordingScore: 10, skillKey: "sequence", skillLabel: "Sequence", skillScore: 82,
+      reviewDueAtUtc: "2026-11-22T00:00:00.000Z", alreadyProcessed: false,
+    });
+    renderStudy("/student/study?mode=Practice&seasonId=season-1");
+    fireEvent.change(await screen.findByRole("textbox", { name: "Type the next verse" }), { target: { value: "went to him and were baptized" } });
+    fireEvent.click(screen.getByTestId("submit-answer"));
+    // The diff matches 6 of 7 words (about 86%) but the points figure is the
+    // server's positional score, 82 — never a number derived from the diff.
+    const line = await screen.findByTestId("attempt-score-line");
+    expect(line).toHaveTextContent("Card score: 82 / 100");
+    expect(line).toHaveTextContent("6 of 7 words matched");
   });
 
   it("calls out a spelling slip by name instead of missed+extra", async () => {

@@ -162,3 +162,18 @@ describe("in-app help", () => {
     expect(details).toHaveAttribute("open");
   });
 });
+
+describe("KRONO-87 wiki wordmark home link", () => {
+  it("sends a signed-in coach to the coach home, not the public landing", async () => {
+    renderWiki(coach, "/help");
+    expect(await screen.findByRole("link", { name: "Erudoza home" })).toHaveAttribute("href", "/admin");
+  });
+  it("sends a signed-in student to the student home", async () => {
+    renderWiki(student, "/help");
+    expect(await screen.findByRole("link", { name: "Erudoza home" })).toHaveAttribute("href", "/student");
+  });
+  it("keeps the public landing target when signed out", async () => {
+    renderWiki(null, "/wiki");
+    expect(await screen.findByRole("link", { name: "Erudoza home" })).toHaveAttribute("href", "/");
+  });
+});

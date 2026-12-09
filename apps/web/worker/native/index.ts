@@ -11,7 +11,7 @@ import { handleStudy } from "./study/routes";
 import { handleScripture } from "./study/scripture";
 import { handleOnboarding } from "./onboarding/routes";
 import { handleGuest } from "./guest/guest";
-import { handlePublicQuestionFlag } from "./public/public-questions";
+import { handlePublicQuestionFlag, handlePublicSamples } from "./public/public-questions";
 import { handleCoachManagement } from "./onboarding/invitations";
 import { runScheduledWatch } from "./application/pbe-materials";
 import { runTeamPracticeScan } from "./practice/events";
@@ -54,6 +54,10 @@ export default {
       // player code), sample questions only. Handled before authenticate()
       // because a guest code is never an account session.
       const guest=await handleGuest(request,env); if(guest) return guest;
+      // Public sample pages (Task 16): unauthenticated, read-only over the
+      // curated PublicQuestions store only. Before authenticate() because
+      // no account session exists on this surface either.
+      const samples=await handlePublicSamples(request,env); if(samples) return samples;
       const actor=await authenticate(request,env);
       if(url.pathname==="/api/v1/me"&&request.method==="GET") return json(me(actor));
       // Admin Control Center: app-wide and master-admin gated inside the

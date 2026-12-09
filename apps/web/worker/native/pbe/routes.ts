@@ -7,6 +7,7 @@ import { guid,loadPbeBankMetadata,resolvePbeSources,sourceProof } from './bank';
 import type { PbeQuestionRecord } from './bank';
 import type { PbeQuestion,PbeTarget } from './types';
 import { validatePbeQuestion, validatePbeTarget } from './grading';
+import { handlePbeExport } from './export';
 function normalizeQuestion(q:PbeQuestion):PbeQuestion{return {...q,id:guid(q.id),contentPackId:guid(q.contentPackId),sourceUnitId:guid(q.sourceUnitId),sourceUnitIds:q.sourceUnitIds.map(guid),parts:q.parts.map(p=>({...p,targetId:guid(p.targetId)}))};}
 function normalizeTarget(t:PbeTarget):PbeTarget{const {id,sourceUnitIds,skill,label,...extra}=t;return {id:guid(id),sourceUnitIds:sourceUnitIds.map(guid),skill,label,...extra};}
 export async function pbeRoutes(ctx:RequestContext):Promise<Response|null>{
@@ -81,6 +82,10 @@ export async function pbeRoutes(ctx:RequestContext):Promise<Response|null>{
   else if(head.value.question.version<row.value.question.version){writes.push(ctx.env.DB.prepare("UPDATE Records SET data=?,owner_id=?,revision=revision+1 WHERE kind='pbe-question-head' AND id=? AND org_id=? AND revision=?").bind(JSON.stringify(published),row.value.question.sourceUnitId,row.value.question.id,ctx.orgId,head.revision));guards.push({kind:'pbe-question-head',id:row.value.question.id,revision:head.revision});}
   try{await atomic(ctx,'pbe-publish',writes,guards);}catch(error){if(String(error).includes('UNIQUE'))throw new HttpError(409,'The PBE record changed. Refresh and retry.');throw error;}return noContent();
  }
+ // Task 17: PDF export for projector/paper. Dispatched after the admin()
+ // gate above, so Adult Owner/Admin actors only; loads are published-head,
+ // org + season scoped (see export.ts).
+ if(path==='/questions/export'&&ctx.request.method==='POST')return await handlePbeExport(ctx,seasonId);
  return null;
 }
 

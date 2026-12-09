@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateMissingWordAnswers, isSpellingNearMiss } from './missing-word-answers';
+import { evaluateMissingWordAnswers, isQwertyAdjacentSubstitution, isSpellingNearMiss } from './missing-word-answers';
 
 describe('spelling flag (twin of wordDiff.ts isSpellingPair)', () => {
   const slot = (expected: string, submitted: string) =>
@@ -80,6 +80,7 @@ describe('evaluateMissingWordAnswers', () => {
       isCorrect: false,
       score: 67,
       evaluationCode: 'PartialMatch',
+      easyTypingForgiven: 0,
       results: [
         { index: 8, isCorrect: true, expected: 'again', spelling: false },
         { index: 4, isCorrect: false, expected: 'then', spelling: false },
@@ -142,8 +143,69 @@ describe('evaluateMissingWordAnswers', () => {
       isCorrect: false,
       score: 0,
       evaluationCode: 'Incorrect',
+      easyTypingForgiven: 0,
       results: [{ index: 7, isCorrect: false, expected: '“”', spelling: false }],
     });
     expect(evaluateMissingWordAnswers(tokens, [{ index: 7, text: '“”' }]).isCorrect).toBe(true);
+  });
+});
+
+describe('KRONO-4 Task 8: Easy typing widens the slip class + score seam (approved 2026-12-07)', () => {
+  const one = (expected: string, submitted: string, easyTyping?: boolean) =>
+    evaluateMissingWordAnswers([{ index: 0, text: expected, hidden: true }], [{ index: 0, text: submitted }], easyTyping === undefined ? undefined : { easyTyping });
+
+  it('forgives a distance-1 slip on a 2-letter word only with the setting on', () => {
+    // 'in' -> 'im': too short for today's spelling class (needs 3 letters).
+    expect(one('in', 'im').results[0]).toMatchObject({ isCorrect: false, spelling: false });
+    const on = one('in', 'im', true);
+    expect(on.results[0]).toMatchObject({ isCorrect: false, spelling: true });
+    expect(on.easyTypingForgiven).toBe(1);
+    // The approved seam: a forgiven slip earns HALF the blank at first
+    // grading — never full credit (isCorrect stays false).
+    expect(on.score).toBe(50);
+    expect(on.evaluationCode).toBe('PartialMatch');
+    expect(one('in', 'im').score).toBe(0); // setting off: no credit, as today
+  });
+
+  it('forgives a QWERTY-adjacent substitution and counts it once', () => {
+    // 'go' -> 'gp': o and p are neighbours on the top row. On a word this
+    // short, today's class cannot forgive it (needs 3 letters), so the
+    // count belongs to Easy typing alone.
+    const on = one('go', 'gp', true);
+    expect(on.results[0].spelling).toBe(true);
+    expect(on.easyTypingForgiven).toBe(1);
+    expect(on.score).toBe(50); // seam: half the blank at first grading
+    expect(one('go', 'gp').results[0].spelling).toBe(false);
+    expect(isQwertyAdjacentSubstitution('go', 'gp')).toBe(true);
+    expect(isQwertyAdjacentSubstitution('grace', 'gtace')).toBe(true);
+    expect(isQwertyAdjacentSubstitution('grace', 'grace')).toBe(false);
+  });
+
+  it('does not forgive distance-2 slips, wrong words, or standard slips twice', () => {
+    expect(one('grace', 'grape', true).results[0].spelling).toBe(true); // distance 1 sub c->p? no: grace->grape is c->p, distance 1 — forgiven
+    expect(one('grace', 'grasp', true).results[0].spelling).toBe(false); // distance 2
+    expect(one('grace', 'peace', true).results[0].spelling).toBe(false);
+    // A slip already in today's class is not counted as easy-typing-forgiven.
+    const standard = one('baptized', 'baptised', true);
+    expect(standard.results[0].spelling).toBe(true);
+    expect(standard.easyTypingForgiven).toBe(0);
+    // The seam pays only the widened (forgiven) class: a standard spelling
+    // slip still earns its half ONLY by retyping correctly, as today.
+    expect(standard.score).toBe(0);
+  });
+
+  it('seam math: forgiven blanks contribute one half each, never full credit', () => {
+    const two = evaluateMissingWordAnswers(
+      [{ index: 0, text: 'the', hidden: true }, { index: 1, text: 'in', hidden: true }],
+      [{ index: 0, text: 'the' }, { index: 1, text: 'im' }],
+      { easyTyping: true },
+    );
+    expect(two.score).toBe(75); // (1 + 1/2) / 2
+    expect(two.isCorrect).toBe(false);
+    const off = evaluateMissingWordAnswers(
+      [{ index: 0, text: 'the', hidden: true }, { index: 1, text: 'in', hidden: true }],
+      [{ index: 0, text: 'the' }, { index: 1, text: 'im' }],
+    );
+    expect(off.score).toBe(50); // seam off: one of two right, nothing more
   });
 });

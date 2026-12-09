@@ -88,7 +88,10 @@
   --er-paper: #16140f;
   --er-card: #201d16;
   --er-surface-soft: #2a251c;
-  --er-selected: #1e3a38;
+  /* KRONO-89: deepened from #1e3a38 — muted-ink text on the old tint
+     measured 4.17:1 in dark; on #18312e the same pair measures ~4.7:1 and
+     every other pairing on this tint (badge-info, initials discs) rises. */
+  --er-selected: #18312e;
   --er-parchment: #2b2517;
   --er-kraft: #a8854f;
   --er-kraft-dark: #d3b586;

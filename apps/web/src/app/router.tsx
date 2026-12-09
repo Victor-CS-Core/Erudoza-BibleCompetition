@@ -35,6 +35,7 @@ const RoomRecapPage = lazyPage(() => import("../features/practice/RoomRecapPage"
 const StudyPage = lazyPage(() => import("../features/student/StudyPage").then(m => ({ default: m.StudyPage })));
 const DesignSystemPage = lazyPage(() => import("../components/design-system/DesignSystemPage").then(m => ({ default: m.DesignSystemPage })));
 const WikiPage = lazyPage(() => import("../features/wiki/WikiPage").then(m => ({ default: m.WikiPage })));
+const SampleQuestionsPage = lazyPage(() => import("../features/marketing/SampleQuestionsPage").then(m => ({ default: m.SampleQuestionsPage })));
 /** Suspense boundary for a lazily-loaded route page. */
 function LazyPage({ label, children }: { label: string; children: ReactNode }) {
   return <Suspense fallback={<LoadingState label={label} />}>{children}</Suspense>;
@@ -122,6 +123,10 @@ export const router = createBrowserRouter([
   // the bounded guest route. Outside the signed-in app; adds no signed-in
   // screen or tab.
   { path: "/guest", element: <GuestPage />, errorElement: <RouteProblemPage /> },
+  // Exempt public surface (2) in the Combined Plan's Global Constraints:
+  // the per-book public sample-question pages. Outside the signed-in app;
+  // adds no signed-in screen or tab.
+  { path: "/try/:season/:book", element: <LazyPage label="Loading sample questions…"><SampleQuestionsPage /></LazyPage>, errorElement: <RouteProblemPage /> },
   { path: "/signup", element: <CoachOnboardingPage key="signup" mode="signup" />, errorElement: <RouteProblemPage /> },
   { path: "/forgot-password", element: <CoachOnboardingPage key="recovery" mode="recovery" />, errorElement: <RouteProblemPage /> },
   { path: "/join-coach", element: <CoachOnboardingPage key="invitation" mode="invitation" />, errorElement: <RouteProblemPage /> },

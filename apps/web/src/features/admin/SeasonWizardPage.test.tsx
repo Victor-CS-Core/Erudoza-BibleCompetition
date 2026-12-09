@@ -323,18 +323,20 @@ it("lets a coach start a season with only their own study plan", async () => {
   await waitFor(() => expect(api.activate).toHaveBeenCalled());
 });
 
-it("shows a student's difficulty as read-only in the coach assignment editor", async () => {
+it("lets a coach edit a student's difficulty in the assignment editor (KRONO-83)", async () => {
   vi.mocked(api.assignments).mockResolvedValue([assignment]);
   renderWizard();
   await screen.findByRole("heading", { name: "Daniel Student" });
-  // Difficulty moved to the student's dashboard: the editor displays the
-  // current value but offers no difficulty control, and there is no
-  // difficulty-only save — with no chapters selected, Save stays disabled.
-  expect(screen.queryByLabelText("Training difficulty")).not.toBeInTheDocument();
-  expect(screen.getByText("Foundation", { selector: ".planner-format-field p" })).toBeInTheDocument();
-  expect(screen.getByText(/change it from this student's dashboard/)).toBeInTheDocument();
+  // KRONO-83 reversed the dashboard-only rule: the coach editor carries the
+  // difficulty control with its own save. With nothing changed and no
+  // chapters selected, Save assignments stays disabled.
+  const difficulty = screen.getByLabelText("Training difficulty");
+  expect(difficulty).toHaveValue("Foundation");
+  expect(screen.queryByText(/change it from this student's dashboard/)).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Save assignments" })).toBeDisabled();
-  expect(api.setDifficulty).not.toHaveBeenCalled();
+  fireEvent.change(difficulty, { target: { value: "Advanced" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save difficulty" }));
+  await waitFor(() => expect(api.setDifficulty).toHaveBeenCalledWith("org-1", "season-1", "student-1", "Advanced", expect.any(AbortSignal)));
 });
 
 it("sends chapter saves without difficulty from the coach editor", async () => {

@@ -41,7 +41,7 @@ export function PracticeHero({ seasonLabel, heading, today, cta, secondary }: {
         {secondary && <LinkButton variant="secondary" to={secondary.to}>{secondary.label}</LinkButton>}
       </div>
     </div>
-    {today && <div className="practice-hq-progress">
+    {today?.xp && today?.streak && <div className="practice-hq-progress">
       <p className="practice-hq-level">Level {today.xp.level} · {today.xp.levelName}</p>
       <XPBar xp={{ total: today.xp.total, xpIntoLevel: today.xp.xpIntoLevel, xpForNext: today.xp.xpForNext, nextLevelName: nextLevelName(today.xp.level), levelName: today.xp.levelName }} />
       <p className="practice-hq-streak">Streak: <strong>{today.streak.current} {dayWord(today.streak.current)}</strong>{today.streak.best > today.streak.current && <> · Best: {today.streak.best} {dayWord(today.streak.best)}</>}</p>
@@ -61,9 +61,9 @@ export function PracticeMissionCard({ today, continueHref }: { today: TrainingTo
       <span>{step.kind === "Review" ? "Refresh your memory" : step.kind === "Simulation" ? "Run a rehearsal" : "Practice your passage"}</span>
       <span className="practice-hq-step-count">{step.completed} of {step.target} {step.kind === "Review" ? "passages" : "cards"}{step.status === "Complete" ? " · Done" : ""}</span>
     </li>)}</ul>}
-    {!!today.quests.length && <ul className="practice-hq-quests">{today.quests.map(quest => <QuestCard key={quest.key} quest={quest} />)}</ul>}
+    {!!today.quests?.length && <ul className="practice-hq-quests">{today.quests.map(quest => <QuestCard key={quest.key} quest={quest} />)}</ul>}
     {action && <div className="practice-hq-card-action"><LinkButton variant="secondary" to={continueHref}>{action.label}</LinkButton></div>}
-    {!steps.length && !today.quests.length && !action && <p className="practice-hub-secondary">No mission steps today. Your next assigned practice will appear here.</p>}
+    {!steps.length && !today.quests?.length && !action && <p className="practice-hub-secondary">No mission steps today. Your next assigned practice will appear here.</p>}
   </Panel>;
 }
 
@@ -71,6 +71,7 @@ export function PracticeMissionCard({ today, continueHref }: { today: TrainingTo
  *  a short continuation, plus weekly-goal progress. No second streak ledger:
  *  the streak and week come straight from the training summary. */
 export function PracticeStreakCard({ today, continueHref }: { today: TrainingToday; continueHref: string }) {
+  if (!today.streak) return null;
   const action = today.nextAction;
   return <Panel className="practice-hq-streak-card" aria-labelledby="practice-streak-title">
     <div className="practice-hub-section-heading"><h2 id="practice-streak-title">Keep your streak</h2><Badge tone={today.streak.state === "paused" ? "warning" : "info"}>{today.streak.current} {dayWord(today.streak.current)}</Badge></div>
@@ -212,7 +213,7 @@ export function PracticePulse({ trends, today, achievements, seasonId }: {
     <div className="practice-hub-section-heading"><h2 id="practice-pulse-title">Your practice pulse</h2>{trend?.provisional && <Badge tone="warning">Review pending</Badge>}</div>
     {!hasStats && <p className="practice-hub-secondary">Complete a match and resolve its appeals to start your practice pulse.</p>}
     {hasStats && <dl className="practice-stats practice-hq-pulse-stats">
-      {today && <div><dt>Streak</dt><dd>{today.streak.current} {dayWord(today.streak.current)}</dd></div>}
+      {today?.streak && <div><dt>Streak</dt><dd>{today.streak.current} {dayWord(today.streak.current)}</dd></div>}
       {trend && <div><dt>Finalized accuracy</dt><dd>{Math.round(trend.accuracyHundredths / trend.availableHundredths * 100)}%</dd></div>}
       {!!patchPool.length && <div><dt>Simulation patches</dt><dd>{patchesEarned} of {patchPool.length} earned</dd></div>}
       {responseSeconds && <div><dt>Average response</dt><dd>{responseSeconds}s</dd></div>}

@@ -298,3 +298,10 @@ it("isolates a panel RENDER throw: a malformed chart degrades only that panel (N
   expect(await screen.findByText("Weekly digest")).toBeInTheDocument();
   expect(await screen.findByText("Needs attention")).toBeInTheDocument();
 });
+
+it("KRONO-87: the Erudoza brand links back to the app home from the sidebar and the mobile bar", async () => {
+  page();
+  const links = await screen.findAllByRole("link", { name: "Erudoza home" });
+  expect(links).toHaveLength(2);
+  for (const link of links) expect(link).toHaveAttribute("href", "/admin");
+});

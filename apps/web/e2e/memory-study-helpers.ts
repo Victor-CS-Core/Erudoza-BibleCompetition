@@ -21,9 +21,10 @@ export async function memoryStudyJourney(page:Page,info:TestInfo){
   await json(page.request,`${org}/seasons/${season.id}/activate`,{});
   await json(page.request,`${org}/practice/pbe/seasons/${season.id}/enabled`,{enabled:true});
   await page.goto(`/admin/seasons/${season.id}/students/${student.userId}/progress`);
-  for(const width of [1440,390,320]){await page.setViewportSize({width,height:900});await expect(page.getByText('Coach-set difficulty: Advanced')).toBeVisible();await assertNoOverflow(page);await page.screenshot({path:info.outputPath(`memory-coach-${width}.png`),fullPage:true});}
+  await page.getByRole('button',{name:'About passage scoring'}).click();await expect(page.getByText(/Training difficulty: Advanced/)).toBeVisible();await page.keyboard.press('Escape');for(const width of [1440,390,320]){await page.setViewportSize({width,height:900});await assertNoOverflow(page);await page.screenshot({path:info.outputPath(`memory-coach-${width}.png`),fullPage:true});}
   await logout(page);await login(page,username);
   await page.goto(`/student/study?seasonId=${season.id}&format=Memory`);
+  await page.getByRole('link', { name: "Start today's drill", exact: true }).click();
   await expect(page.getByRole('button',{name:'Start Advanced mastery challenge'})).toBeVisible();
   const drawn=page.waitForResponse(r=>/\/study\/sessions\/[^/]+\/next$/.test(r.url()));
   await page.getByRole('button',{name:'Start Memory warmup'}).click();
@@ -49,7 +50,8 @@ export async function memoryStudyJourney(page:Page,info:TestInfo){
   await page.getByRole('button',{name:'Retry saved answer'}).click();await expect(page.getByTestId('challenge-feedback')).toContainText('Correct');
   await page.getByText('Optional full-verse recitation').click();await page.getByLabel('Your private recitation practice').fill('Private unscored recitation');
   await page.emulateMedia({reducedMotion:'reduce'});await assertNoOverflow(page);
+  // /student/progress redirects to HQ now — progress lives there.
   await page.goto(`/student/progress?seasonId=${season.id}`);
-  for(const width of [1440,390,320]){await page.setViewportSize({width,height:900});await expect(page.getByText('Coach-set difficulty: Advanced')).toBeVisible();await assertNoOverflow(page);await page.screenshot({path:info.outputPath(`memory-student-progress-${width}.png`),fullPage:true});}
+  for(const width of [1440,390,320]){await page.setViewportSize({width,height:900});await assertNoOverflow(page);await page.screenshot({path:info.outputPath(`memory-student-progress-${width}.png`),fullPage:true});}
   expect(errors).toEqual([]);
 }

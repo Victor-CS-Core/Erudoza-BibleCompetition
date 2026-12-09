@@ -105,7 +105,7 @@ test("coach pages, incl. character 2D/3D toggle", async ({ page }, info) => {
 });
 
 test("student pages", async ({ page }, info) => {
-  await login(page, "student.fixture");
+  await login(page, info.project.name.startsWith("native") ? "student.fixture" : "daniel.student");
   await captureAuthed(page, info, "student-hq", "/student");
   await page.goto("/student/profile");
   await page.waitForLoadState("networkidle");

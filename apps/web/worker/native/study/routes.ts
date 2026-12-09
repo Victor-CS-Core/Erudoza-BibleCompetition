@@ -18,6 +18,7 @@ import { atomic, contains, effectiveSources, fail, id, memberId, student, requir
 import type { Assignment, Membership, Season, Source } from '../application/model';
 import { builtInContentSql, scopeEntriesSql } from '../application/library-access';
 import { applyMastery, BLANK_SHUFFLE_LIMIT, chooseActivity, eligibleActivities, evaluateAnswer, generateActivity, isScoredMasteryVersion, MASTERY_VERSION, nextReview, normalizeDifficulty, scoredSkill, shuffleRandom, toCardDto } from './engine';
+import { reviewClassOf } from './review-order';
 import type { GeneratedActivity, MasteryScores, RuleProfile, StudyMode } from './engine';
 
 export interface Card extends GeneratedActivity { id: string; sequence: number; createdAtUtc: string; source: Source; answerSource: Source; blankShuffles?: number; assistedAtMs?: number | null }
@@ -27,12 +28,12 @@ export interface Card extends GeneratedActivity { id: string; sequence: number; 
  * attempt's outcome fields are never rewritten. */
 export interface SpellingFix { clientSubmissionId: string; answers: MissingWordAnswer[]; results: MissingWordResult[]; correctedCount: number; effectiveScore: number; xpEarned: number; xpReward?: XpRewardSnapshot; masteryLevel?: string; skillScore?: number; at: string }
 export interface Result { submittedAnswer?: string; missingWordAnswers?: MissingWordAnswer[]; missingWordResults?: MissingWordResult[]; /** Blank indexes eligible for the spelling second chance (spelling slips only; stamped at grading from the same classifier that labels the feedback, and never in Simulation). */ spellingEligible?: number[]; attemptId: string; isCorrect: boolean; score: number; evaluationResult: string; canonicalAnswer: string; citation: string; sourceText: string; masteryLevel: string; exactWordingScore: number; skillKey: string; skillLabel: string; skillScore: number; reviewDueAtUtc: string; alreadyProcessed: boolean; /** XP this attempt actually earned (cap-aware session xpEarned delta, including any bonus the attempt triggered). */ xpEarned?: number; /** Trailing consecutive correct attempts in this session, including this one. */ sessionStreak?: number; /** Server-computed reward snapshot (earned XP + level state before/after) powering the per-answer XP animation; stored on the result so replays carry the same numbers. */ xpReward?: import('../training/xp').XpReward }
-export interface Attempt { clientHintsUsed?: boolean; answerPayload?: MissingWordAnswerPayload; spellingFix?: SpellingFix; id: string; sessionId: string; cardId: string; studentUserId: string; seasonId: string; sourceUnitId: string; knowledgeUnitId: string; clientSubmissionId: string; submittedAnswer: string; responseTimeMs: number; hintsUsed: boolean; isCorrect: boolean; score: number; evaluationResult: string; activityType: string; at: string; result: Result; isLegacyDuplicate?: boolean; previousAttemptId?: string; before?: SkillScores; after?: SkillScores }
-export interface Session { readerAssistedCardIds?: string[]; deckOrder?: string[]; memoryChallenge?: 'Warmup' | 'Advanced'; memoryChallengeRequest?: 'Warmup' | 'Advanced'; generatorVersion?: string; evidenceProfile?: import('./engine').MemoryEvidenceProfile; /** Passage-scoped start (from a passage CTA): the resolved knowledge-unit
+export interface Attempt { /** KRONO-4 Task 8: server-stamped when Easy typing's widened slip class forgave at least one blank on this attempt. */ assistedEasyTyping?: boolean; clientHintsUsed?: boolean; answerPayload?: MissingWordAnswerPayload; spellingFix?: SpellingFix; id: string; sessionId: string; cardId: string; studentUserId: string; seasonId: string; sourceUnitId: string; knowledgeUnitId: string; clientSubmissionId: string; submittedAnswer: string; responseTimeMs: number; hintsUsed: boolean; isCorrect: boolean; score: number; evaluationResult: string; activityType: string; at: string; result: Result; isLegacyDuplicate?: boolean; previousAttemptId?: string; before?: SkillScores; after?: SkillScores }
+export interface Session { readerAssistedCardIds?: string[]; deckOrder?: string[]; memoryChallenge?: 'Warmup' | 'Advanced'; memoryChallengeRequest?: 'Warmup' | 'Advanced'; /** KRONO-4 Task 8: the Easy typing preference carried by the session (validated at start, compared on start-replay, read at grading — never from the attempt). */ easyTyping?: boolean; easyTypingRequest?: boolean; generatorVersion?: string; evidenceProfile?: import('./engine').MemoryEvidenceProfile; /** Passage-scoped start (from a passage CTA): the resolved knowledge-unit
    * set this session may draw cards from, plus the original request so a
    * replayed client start ID with a different scope is rejected. */
   passageScope?: { knowledgeUnitIds: string[] }; passageScopeRequest?: { assignmentId: string } | { knowledgeUnitId: string }; assistedAtMs?: number | null; id: string; studentUserId: string; seasonId: string; status: string; mode: StudyMode; difficulty: string; targetCardCount: number; ruleProfile: RuleProfile & { showReference: boolean }; cards: Card[]; attempts: Attempt[]; createdAtUtc: string; completedAtUtc?: string; training?: SessionTraining; recap?: SessionRecap }
-export interface Mastery extends MasteryScores { id: string; studentUserId: string; seasonId: string; sourceUnitId: string; knowledgeUnitId: string; algorithmVersion: string; reviewDueAt: string; lastSeenAt: string; lastAttemptId?: string; streak: number }
+export interface Mastery extends MasteryScores { id: string; studentUserId: string; seasonId: string; sourceUnitId: string; knowledgeUnitId: string; algorithmVersion: string; reviewDueAt: string; lastSeenAt: string; lastAttemptId?: string; streak: number; /** KRONO-4 Task 6: the score of the latest accepted attempt (or spelling-fix effective score), persisted at both mastery write-backs; drives weak-first Review ordering. Absent on records written before the field existed — those order as unclassed. */ lastScore?: number }
 type Submission = import('../../../src/api/types').SubmitAttemptBody;
 function validateSubmission(input: Submission) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) fail('An answer object is required.');
@@ -50,12 +51,14 @@ function sameAnswer(existing: Attempt, input: Submission) {
   const payload = existing.answerPayload, answers = input.missingWordAnswers;
   return payload.format === 'missing-words-slots/v1' && !!answers && answers.length === payload.answers.length && payload.answers.every(saved=>answers.some(answer=>answer.index===saved.index && answer.text===saved.text));
 }
-function structuredAnswer(card: Card, answers: MissingWordAnswer[]) {
+function structuredAnswer(card: Card, answers: MissingWordAnswer[], session: Session) {
   if (card.activityType !== 'MissingWords') return fail('Indexed answers are only valid for MissingWords.');
   try {
-    const evaluation = evaluateMissingWordAnswers(card.payload.tokens, answers);
+    // Easy typing comes from the SESSION (stamped at start), never from the
+    // attempt; Simulation ignores the setting at grading by design.
+    const evaluation = evaluateMissingWordAnswers(card.payload.tokens, answers, { easyTyping: session.mode !== 'Simulation' && session.easyTyping === true });
     const ordered = card.payload.tokens.filter(token=>token.hidden).map(token=>({index:token.index,text:answers.find(answer=>answer.index===token.index)!.text}));
-    return {format:'missing-words-slots/v1' as const,answers:ordered,results:evaluation.results,score:evaluation.score,evaluationCode:evaluation.evaluationCode};
+    return {format:'missing-words-slots/v1' as const,answers:ordered,results:evaluation.results,score:evaluation.score,evaluationCode:evaluation.evaluationCode,easyTypingForgiven:evaluation.easyTypingForgiven};
   } catch { return fail('Invalid missing-word answers.'); }
 }
 interface Guard { kind: string; id: string; revision: number }
@@ -86,7 +89,7 @@ export function closestAlternateSource(sources: Source[], target: Source): Sourc
 }
 const knowledgeId = (s: Source) => s.knowledgeUnitId ?? s.id;
 const sessionDto = (s: Session) => ({ id: s.id, seasonId: s.seasonId, status: s.status, mode: s.mode, targetCardCount: s.targetCardCount, difficulty: s.difficulty, memoryChallenge:s.memoryChallenge,generatorVersion:s.generatorVersion,evidenceProfile:s.evidenceProfile });
-const cardDto = (s: Session, c: Card) => { const dto = toCardDto(c, { id: c.id, sessionId: s.id, sequence: c.sequence, total: s.targetCardCount }, sourceUnit(c.source), s.mode !== 'Simulation' || s.ruleProfile.showReference, false); return c.activityType === 'MissingWords' ? { ...dto, blankShuffles: c.blankShuffles ?? 0, blankShuffleLimit: BLANK_SHUFFLE_LIMIT } : dto; };
+const cardDto = (s: Session, c: Card) => { const dto = toCardDto(c, { id: c.id, sessionId: s.id, sequence: c.sequence, total: s.targetCardCount }, sourceUnit(c.source), s.mode !== 'Simulation' || s.ruleProfile.showReference, false); return c.activityType === 'MissingWords' ? { ...dto, blankShuffles: c.blankShuffles ?? 0, blankShuffleLimit: BLANK_SHUFFLE_LIMIT, ...(c.payload.clozeDensity ? { clozeDensity: c.payload.clozeDensity, clozeCapped: c.payload.clozeCapped ?? false } : {}) } : dto; };
 const summary = (s: Session) => ({ sessionId: s.id, mode: s.mode, attempted: s.attempts.filter(a => !a.isLegacyDuplicate).length, correct: s.attempts.filter(a => !a.isLegacyDuplicate && a.isCorrect).length, targetCardCount: s.targetCardCount, status: s.status, ...(s.recap ? { recap: s.recap } : {}) });
 /** The client-facing summary of a stored spelling fix (rides on replayed
  * results so a restored attempt renders its post-fix state). */
@@ -192,16 +195,17 @@ function normalizePassageScope(raw: unknown): PassageScopeRequest | undefined {
   if (hasAssignment === hasUnit) fail('Choose a valid passage.');
   return hasAssignment ? { assignmentId: value.assignmentId as string } : { knowledgeUnitId: value.knowledgeUnitId as string };
 }
-async function start(ctx: RequestContext, input: { seasonId: string; mode?: StudyMode; training?: StartTrainingContext; memoryChallenge?: 'Warmup' | 'Advanced'; passageScope?: unknown }) {
+async function start(ctx: RequestContext, input: { seasonId: string; mode?: StudyMode; training?: StartTrainingContext; memoryChallenge?: 'Warmup' | 'Advanced'; passageScope?: unknown; easyTyping?: unknown }) {
   const seasonId = requiredString(input.seasonId, 'Season'), mode = input.mode ?? 'Practice';
   if (!['Practice', 'Review', 'Simulation'].includes(mode)) fail('Choose Practice, Review, or Simulation.');
   if(input.memoryChallenge!==undefined&&!['Warmup','Advanced'].includes(input.memoryChallenge))fail('Choose Warmup or Advanced.');
+  if(input.easyTyping!==undefined&&typeof input.easyTyping!=='boolean')fail('Easy typing must be on or off.');
   const scopeRequest = normalizePassageScope(input.passageScope);
   if (scopeRequest && mode === 'Simulation') fail('Passage practice is not available for Simulation. Start the passage from Practice or Review.');
   return retry(async () => {
     if (input.training?.clientStartId && typeof input.training.clientStartId === 'string') {
       const row = await ctx.env.DB.prepare("SELECT data FROM Records WHERE kind='session' AND org_id=? AND owner_id=? AND json_extract(data,'$.training.clientStartId')=? LIMIT 1").bind(ctx.orgId,ctx.actor.userId,input.training.clientStartId).first<{data:string}>();
-      if(row){const existing=JSON.parse(row.data) as Session;if(existing.memoryChallengeRequest!==input.memoryChallenge||existing.training?.startPayload!==startPayload(seasonId,mode,input.training)||JSON.stringify(existing.passageScopeRequest ?? null)!==JSON.stringify(scopeRequest ?? null))fail('This start ID was already used with a different payload.');return json(sessionDto(existing));}
+      if(row){const existing=JSON.parse(row.data) as Session;if(existing.memoryChallengeRequest!==input.memoryChallenge||existing.easyTypingRequest!==input.easyTyping||existing.training?.startPayload!==startPayload(seasonId,mode,input.training)||JSON.stringify(existing.passageScopeRequest ?? null)!==JSON.stringify(scopeRequest ?? null))fail('This start ID was already used with a different payload.');return json(sessionDto(existing));}
     }
     const scope = await activeScope(ctx, seasonId, ctx.actor.userId);
     // Passage-scoped starts narrow the card sources to the chosen passage;
@@ -229,7 +233,7 @@ async function start(ctx: RequestContext, input: { seasonId: string; mode?: Stud
       if (!due.length) fail('There are no passages due for review.');
       targetCardCount = Math.min(8, due.length);
     }
-    const session: Session = { id: id(), studentUserId: ctx.actor.userId, seasonId, status: 'Created', mode, difficulty: member?.value.difficulty ?? 'Standard', targetCardCount, ruleProfile: { ...defaultRules }, cards: [], attempts: [], createdAtUtc: trainingNow(), assistedAtMs: null, ...(scopeRequest ? { passageScope: { knowledgeUnitIds: [...new Set(cardSources.map(knowledgeId))] }, passageScopeRequest: scopeRequest } : {}) };
+    const session: Session = { id: id(), studentUserId: ctx.actor.userId, seasonId, status: 'Created', mode, difficulty: member?.value.difficulty ?? 'Standard', targetCardCount, ruleProfile: { ...defaultRules }, cards: [], attempts: [], createdAtUtc: trainingNow(), assistedAtMs: null, ...(input.easyTyping !== undefined ? { easyTyping: input.easyTyping === true, easyTypingRequest: input.easyTyping === true } : {}), ...(scopeRequest ? { passageScope: { knowledgeUnitIds: [...new Set(cardSources.map(knowledgeId))] }, passageScopeRequest: scopeRequest } : {}) };
     const season=await ctx.store.require<Season>('season',seasonId,ctx.orgId);
     if(input.memoryChallenge!==undefined&&season.value.pbeEnabled!==true)fail('Memory study aids are not enabled for this season.');
     if(input.memoryChallenge==='Advanced'&&session.difficulty!=='Advanced')fail('Your coach must set Advanced difficulty before this challenge.');
@@ -282,11 +286,22 @@ async function next(ctx: RequestContext, sessionId: string) {
     if (!eligible.length) fail('There are no passages due for review.');
     // Practice draws from the session's shuffled deck; Review keeps its
     // due-order selection and Simulation its balanced deterministic order.
-    const source = session.mode === 'Practice' ? drawPracticeSource(session, eligible) : eligible.sort((a, b) => count(session.cards, a) - count(session.cards, b) || (exposure.get(a.id)?.count ?? 0) - (exposure.get(b.id)?.count ?? 0) || Number(due.has(knowledgeId(b))) - Number(due.has(knowledgeId(a))) || Number(primary(b)) - Number(primary(a)) || last(a) - last(b) || a.ordinal - b.ordinal || knowledgeId(a).localeCompare(knowledgeId(b)))[0];
+    const masteryByKid = new Map(mastery.map(m => [m.knowledgeUnitId, m]));
+    // KRONO-4 Task 6: in Review, weak-first class rank sits immediately
+    // AFTER the per-source card count — class decides among unserved
+    // sources, but a struggling verse (due immediately, still class 1)
+    // can never repeat ahead of verses not yet served once.
+    const source = session.mode === 'Practice' ? drawPracticeSource(session, eligible) : eligible.sort((a, b) => count(session.cards, a) - count(session.cards, b) || (session.mode === 'Review' ? reviewClassOf(masteryByKid.get(knowledgeId(a))?.lastScore) - reviewClassOf(masteryByKid.get(knowledgeId(b))?.lastScore) : 0) || (exposure.get(a.id)?.count ?? 0) - (exposure.get(b.id)?.count ?? 0) || Number(due.has(knowledgeId(b))) - Number(due.has(knowledgeId(a))) || Number(primary(b)) - Number(primary(a)) || last(a) - last(b) || a.ordinal - b.ordinal || knowledgeId(a).localeCompare(knowledgeId(b)))[0];
     const nextSource = scope.sources.find(s => s.contentPackId === source.contentPackId && s.ordinal === source.ordinal + 1 && inPassage(s) && (!frozen || frozen.has(knowledgeId(s))));
     const alternate = closestAlternateSource(scope.sources, source), sequence = session.cards.length + 1;
     const trueFalseWordPool = [...new Set(scope.sources.filter(s => s.id !== source.id && s.bookKey === source.bookKey && s.chapter === source.chapter).flatMap(s => s.canonicalText.split(' ')).map(w => w.trim()).filter(Boolean))];
-    const request = { generatorVersion:session.generatorVersion,evidenceProfile:session.evidenceProfile,sourceUnit: sourceUnit(source), knowledgeUnitId: knowledgeId(source), sessionId, sequence, difficulty: normalizeDifficulty(session.difficulty), mode: session.mode, ruleProfile: session.ruleProfile, nextSourceUnit: nextSource ? sourceUnit(nextSource) : null, nextKnowledgeUnitId: nextSource ? knowledgeId(nextSource) : null, alternateSourceUnit: alternate ? sourceUnit(alternate) : null, trueFalseWordPool, distractorCitations: orderDistractorCitations(scope.sources, source), usedActivityTypes: session.cards.map(c => c.activityType), targetCardCount: session.targetCardCount };
+    // KRONO-4 Task 5: cloze density arrives as a query parameter and is
+    // consulted only here, when a new card is generated — a pending-card
+    // return above ignores it, so repeated next calls stay idempotent.
+    // Simulation ignores it entirely (competition conditions are fixed).
+    let clozeDensity: 'some' | 'most' | 'every' | undefined;
+    if (session.mode !== 'Simulation') { const raw = new URL(ctx.request.url).searchParams.get('clozeDensity'); if (raw !== null) { if (raw !== 'some' && raw !== 'most' && raw !== 'every') fail('Choose how many words to hide.'); clozeDensity = raw as 'some' | 'most' | 'every'; } }
+    const request = { generatorVersion:session.generatorVersion,evidenceProfile:session.evidenceProfile,clozeDensity,sourceUnit: sourceUnit(source), knowledgeUnitId: knowledgeId(source), sessionId, sequence, difficulty: normalizeDifficulty(session.difficulty), mode: session.mode, ruleProfile: session.ruleProfile, nextSourceUnit: nextSource ? sourceUnit(nextSource) : null, nextKnowledgeUnitId: nextSource ? knowledgeId(nextSource) : null, alternateSourceUnit: alternate ? sourceUnit(alternate) : null, trueFalseWordPool, distractorCitations: orderDistractorCitations(scope.sources, source), usedActivityTypes: session.cards.map(c => c.activityType), targetCardCount: session.targetCardCount };
     const activity = chooseActivity(eligibleActivities(request), request.usedActivityTypes, sequence);
     if (!activity) return fail('No practice activity is available for these passages right now.');
     const generated = generateActivity(activity, request);
@@ -345,7 +360,7 @@ async function reblankCard(ctx: RequestContext, sessionId: string, input: { chal
     const before = hiddenOf(card.payload.tokens);
     let replacement: Card | null = null;
     for (let salt = 1; salt <= 8 && !replacement; salt++) {
-      const generated = generateActivity('MissingWords', { generatorVersion: session.generatorVersion, evidenceProfile: session.evidenceProfile, sourceUnit: sourceUnit(card.source), knowledgeUnitId: card.knowledgeUnitId, knowledgeUnitKind: 'ExactVerseText', sessionId, sequence: card.sequence + salt * 1009, difficulty: card.payload.difficulty, mode: session.mode, ruleProfile: session.ruleProfile });
+      const generated = generateActivity('MissingWords', { generatorVersion: session.generatorVersion, evidenceProfile: session.evidenceProfile, clozeDensity: card.payload.clozeDensity, sourceUnit: sourceUnit(card.source), knowledgeUnitId: card.knowledgeUnitId, knowledgeUnitKind: 'ExactVerseText', sessionId, sequence: card.sequence + salt * 1009, difficulty: card.payload.difficulty, mode: session.mode, ruleProfile: session.ruleProfile });
       if (hiddenOf(generated.payload.tokens) !== before) replacement = { ...generated, id: card.id, sequence: card.sequence, createdAtUtc: card.createdAtUtc, source: card.source, answerSource: card.answerSource, blankShuffles: (card.blankShuffles ?? 0) + 1 };
     }
     if (!replacement) return fail('Every word that can be blanked is already blanked in this verse.');
@@ -441,7 +456,7 @@ async function spellingFix(ctx: RequestContext, sessionId: string, input: { chal
         // included at runtime; the Attempt type keeps the SkillScores view).
         const beforeScores: MasteryScores = { recognition: attempt.before.recognition, exactWording: attempt.before.exactWording, reference: attempt.before.reference, sequence: attempt.before.sequence, factualRecall: attempt.before.factualRecall, level: (attempt.before as MasteryScores).level ?? 'Unseen' };
         const scores = applyMastery(beforeScores, { isCorrect: false, score: effectiveScore }, attempt.hintsUsed, card.activityType, card.answerMode, card.payload.difficulty, card.payload.evidenceProfile);
-        masteryUpdated = { ...masteryStored.value, ...scores, reviewDueAt: nextReview(now, effectiveScore, masteryStored.value.streak ?? 0), lastSeenAt: now };
+        masteryUpdated = { ...masteryStored.value, ...scores, reviewDueAt: nextReview(now, effectiveScore, masteryStored.value.streak ?? 0), lastSeenAt: now, lastScore: effectiveScore };
       } else masteryStored = null;
     }
     const skill = scoredSkill(card.activityType, card.answerMode);
@@ -480,7 +495,7 @@ async function submit(ctx: RequestContext, sessionId: string, input: Submission)
     // card, or the session's per-card reader list) overrides the client's
     // self-attested flag, mirroring the PBE stamp.
     const effectiveHintsUsed = input.hintsUsed || card.assistedAtMs != null || session.assistedAtMs != null || (session.readerAssistedCardIds?.includes(card.id) ?? false);
-    const answerPayload = input.missingWordAnswers ? structuredAnswer(card,input.missingWordAnswers) : undefined;
+    const answerPayload = input.missingWordAnswers ? structuredAnswer(card,input.missingWordAnswers,session) : undefined;
     const submittedAnswer = answerPayload ? answerPayload.answers.map(answer=>answer.text).join(' ') : input.submittedAnswer!;
     const answered = session.attempts.find(a => a.cardId === input.challengeCardId);
     if (answered) return json(replay(answered));
@@ -527,7 +542,7 @@ async function submit(ctx: RequestContext, sessionId: string, input: Submission)
       const eligible = answerPayload.results.filter(r => !r.isCorrect && r.spelling).map(r => r.index);
       if (eligible.length) result.spellingEligible = eligible;
     }
-    const attempt: Attempt = { ...(answerPayload?{answerPayload}:{}), id: attemptId, sessionId, cardId: card.id, studentUserId: session.studentUserId, seasonId: session.seasonId, sourceUnitId: card.answerSource.id, knowledgeUnitId: card.knowledgeUnitId, clientSubmissionId: input.clientSubmissionId, submittedAnswer, responseTimeMs: input.responseTimeMs, clientHintsUsed: input.hintsUsed, hintsUsed: effectiveHintsUsed, isCorrect: evaluation.isCorrect, score: evaluation.score, evaluationResult: evaluation.evaluationCode, activityType: card.activityType, at: now, result, previousAttemptId: previous?.value.lastAttemptId, before: { ...priorScores }, after: { ...scores } };
+    const attempt: Attempt = { ...(answerPayload?{answerPayload}:{}), ...(answerPayload && answerPayload.easyTypingForgiven > 0 ? { assistedEasyTyping: true } : {}), id: attemptId, sessionId, cardId: card.id, studentUserId: session.studentUserId, seasonId: session.seasonId, sourceUnitId: card.answerSource.id, knowledgeUnitId: card.knowledgeUnitId, clientSubmissionId: input.clientSubmissionId, submittedAnswer, responseTimeMs: input.responseTimeMs, clientHintsUsed: input.hintsUsed, hintsUsed: effectiveHintsUsed, isCorrect: evaluation.isCorrect, score: evaluation.score, evaluationResult: evaluation.evaluationCode, activityType: card.activityType, at: now, result, previousAttemptId: previous?.value.lastAttemptId, before: { ...priorScores }, after: { ...scores } };
     session.attempts.push(attempt); session.status = 'Active';
     const recordScope = { seasonId: session.seasonId, ownerId: session.studentUserId };
     const xpBefore = session.training?.xpEarned ?? 0;

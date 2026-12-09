@@ -87,7 +87,7 @@
 
 /* Sidebar */
 .cc-side { width: var(--cc-side); flex: none; display: flex; flex-direction: column; background: var(--cc-navy); color: var(--cc-navy-text); padding: 28px 14px 18px; overflow-y: auto; }
-.cc-brand { display: flex; align-items: center; gap: 11px; padding: 0 12px; }
+.cc-brand { display: flex; align-items: center; gap: 11px; padding: 0 12px; text-decoration: none; color: inherit; }
 .cc-mark { flex: none; }
 .cc-brand-name { font-size: 26px; font-weight: 700; letter-spacing: -1.25px; line-height: 1; }
 .cc-workspace { font-size: 12px; color: var(--cc-navy-muted); margin: 4px 0 34px 57px; }
@@ -303,7 +303,7 @@
   .cc-side { display: none; }
   .cc-top { height: 54px; }
   .cc-crumb { display: none; }
-  .cc-mobile-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: -.045em; font-size: 20px; }
+  .cc-mobile-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: -.045em; font-size: 20px; text-decoration: none; color: inherit; }
   .cc-mobile-brand > span { line-height: 1.05; }
   .cc-mobile-brand small { display: block; font-size: 10px; line-height: 1.15; letter-spacing: .01em; font-weight: 550; color: var(--cc-muted); }
   .cc-mhead { flex-direction: row; align-items: center; }

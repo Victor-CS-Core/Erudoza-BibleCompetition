@@ -65,3 +65,16 @@ export async function localSpeechPort(synthesis: SpeechSynthesis | undefined = w
     cancel: () => synthesis.cancel(),
   };
 }
+
+/** KRONO-4 Task 9: hear the answer — speak the revealed answer once.
+ * Best-effort by design: no local voice, an empty text, or any speech
+ * failure resolves silently; the revealed text on screen is the fallback.
+ * The port promise is injectable for tests. */
+export async function hearAnswer(text: string, portPromise: Promise<SpeechPort | null> = localSpeechPort()): Promise<void> {
+  try {
+    if (!text.trim()) return;
+    const port = await portPromise;
+    if (!port) return;
+    await new Promise<void>(resolve => { port.speak(text, resolve, resolve); });
+  } catch { /* speech is an aid, never a blocker */ }
+}

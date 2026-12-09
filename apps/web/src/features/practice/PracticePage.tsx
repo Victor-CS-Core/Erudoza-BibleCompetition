@@ -1,5 +1,7 @@
 import { SimulationMenu } from "./SimulationMenu";
 import { PbePresentation } from "../study/PbePresentation";
+import { hearAnswer } from "../study/pbeSpeech";
+import { useHearAnswerPreference } from "../study/hearAnswerPreference";
 import { ProfileAvatar } from "../profile/ProfileAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -116,6 +118,21 @@ function PracticeRoomPage({ org, roomId, base }: { org: string; roomId: string; 
       void act("ack", { scheduleId: room.scheduleId });
     }
   }, [room?.format, room?.phase, room?.scheduleId, mine?.scribe, act]);
+  // KRONO-4 Task 9: hear the answer — when the room reaches Review, speak
+  // the revealed answer once per question, on this device only (the
+  // preference is per client: every device in the room decides itself).
+  // Hoisted with the other pre-return effects: hooks must run on every
+  // render, including while the room is still loading.
+  const hearPref = useHearAnswerPreference();
+  const spokenReview = useRef<string | null>(null);
+  useEffect(() => {
+    if (!hearPref.on || !room || room.phase !== "Review" || !room.question) return;
+    if (spokenReview.current === room.question.id) return;
+    const revealed = room.results.find(result => result.questionId === room.question!.id);
+    if (!revealed) return; // results land with the Review state; retry when they arrive
+    spokenReview.current = room.question.id;
+    void hearAnswer(`${revealed.reference}. ${revealed.acceptedAnswers.map(part => part.join(" / ")).join(". ")}`);
+  }, [hearPref.on, room]);
   void tick;
   const remaining = remainingSeconds(room?.phaseEndsAt, serverClock ? serverClock.now + performance.now() - serverClock.observed : Date.now());
   if (roomQuery.isPending) return <Panel aria-busy="true"><LoadingState label="Loading room…" /></Panel>;
@@ -193,7 +210,7 @@ function PracticeRoomPage({ org, roomId, base }: { org: string; roomId: string; 
     {interrupted && <><PageHeader title="Rehearsal interrupted" description={room.interruptionReason==='UnarmedReserveUnavailable'?"No saved replacement question was available. Earlier answers are saved. This rehearsal is incomplete; start a new room to continue practicing.":"One or more teams did not have a trusted response when the room clock was lost. Earlier answers and locked finals are preserved. This is a partial result; no reserve was used for this interruption and full completion was not credited."}/>{coachView&&<LinkButton to={`${base}#create-event`}>Start a new rehearsal</LinkButton>}</>}
     {room.status === "Abandoned" && <PageHeader className="practice-result-heading" title="This match ended early." description="The room was abandoned. Incomplete matches do not grant completion achievements."><Badge>Abandoned · Incomplete</Badge></PageHeader>}
     {!lobby && <PracticeScoreboard room={room} result={completed} mineTeam={mine?.team} />}
-    {playing && !room.materialUnavailable && <div className="practice-live-grid"><Panel className="practice-live-question ds-panel-question-stage"><div className="practice-phase-banner" data-phase={room.phase}><span className="practice-phase-chip">{phaseLabel(room.phase)}</span>{room.question && <span className="practice-phase-points">{room.question.points} {room.question.points === 1 ? "point" : "points"}</span>}{room.phaseEndsAt ? <span className={`practice-timer${room.phase === "Response" && remaining <= 10 ? " is-urgent" : ""}`} role="timer" aria-label={`${room.phase}: ${remaining} seconds remaining`}>{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</span> : <Badge>{room.coached && ["Presentation", "Review"].includes(room.phase) ? "Awaiting coach" : room.phase === "Paused" ? "Paused" : "Awaiting room update"}</Badge>}</div>
+    {playing && !room.materialUnavailable && <div className="practice-live-grid"><Panel className="practice-live-question ds-panel-question-stage"><div className="practice-phase-banner" data-phase={room.phase}><span className="practice-phase-chip">{phaseLabel(room.phase)}</span>{playing && <Button size="compact" variant={hearPref.on ? "primary" : "secondary"} aria-pressed={hearPref.on} onClick={hearPref.toggle}>Hear the answer</Button>}{room.question && <span className="practice-phase-points">{room.question.points} {room.question.points === 1 ? "point" : "points"}</span>}{room.phaseEndsAt ? <span className={`practice-timer${room.phase === "Response" && remaining <= 10 ? " is-urgent" : ""}`} role="timer" aria-label={`${room.phase}: ${remaining} seconds remaining`}>{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}</span> : <Badge>{room.coached && ["Presentation", "Review"].includes(room.phase) ? "Awaiting coach" : room.phase === "Paused" ? "Paused" : "Awaiting room update"}</Badge>}</div>
       {room.phase==='Response'&&room.question&&<ProgressMeter label="Response seconds remaining" value={remaining} max={room.question.durationSeconds}/>}
       {room.phase === "Break" ? <><h1>Halftime</h1><p>45 questions complete. Five-minute rehearsal break. The next question follows when the break is complete.</p></> : room.phase === "Paused" ? <><h1>The match is paused.</h1><Notice>The interrupted question will be replaced before resuming. Your recorded scores are preserved.</Notice></> : room.question ? <><p className="practice-question-reference">{room.question.reference}</p><h1 className="practice-question-prompt">{room.question.prompt}</h1>
         {room.phase === "Review" ? <><div className="practice-section-heading"><h2>Round review</h2><Badge>{currentResults.length} team answers</Badge></div>{review(currentResults, true)}</> : <>

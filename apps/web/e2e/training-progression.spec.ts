@@ -55,7 +55,7 @@ test('daily training persists full and partial recaps, unique day credit, Honors
   const assignment = await json<{ id: string }>(page.request, `${org}/seasons/${season.id}/assignments`, { studentUserId: student!.userId, contentPackId: pack!.id, type: 'PrimarySpecialist', difficulty: 'Standard', range });
   await json(page.request, `${org}/seasons/${season.id}/activate`, {});
   await page.goto(`/admin/seasons/${season.id}?step=review`);
-  await expect(page.locator('.season-planner > .ds-page-header .ds-badge')).toHaveText('Active');
+  await expect(page.locator('.season-planner .ds-page-header .ds-badge')).toHaveText('Active', { timeout: 20_000 });
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await assertNoOverflow(page);
@@ -91,9 +91,9 @@ test('daily training persists full and partial recaps, unique day credit, Honors
   expect(after.week.days.filter(d => d.isToday && d.credited)).toHaveLength(1);
   expect(after.mission.status).toBe('Complete');
   await page.getByRole('link', { name: 'Back to Training HQ', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'See today’s recap' })).toBeVisible();
+  await page.getByRole('link', { name: 'See today’s recap' }).click();
   const another = page.waitForResponse(r => /\/study\/sessions\/[^/]+\/next$/.test(r.url()));
-  await page.getByRole('link', { name: 'Practice another drill', exact: true }).click();
+  await page.getByRole('link', { name: 'Practice again', exact: true }).click();
   const second = await (await another).json() as ChallengeCard;
   expect(second.sessionId).not.toBe(first.sessionId);
   await finishCards(page, second, sources);
@@ -106,7 +106,7 @@ test('daily training persists full and partial recaps, unique day credit, Honors
   expect((await json<TrainingToday>(page.request, todayPath)).week.completedDays).toBe(after.week.completedDays);
   await page.goto(`/student/sessions/${first.sessionId}/recap?seasonId=${season.id}`);
   await page.reload();
-  await expect(page.getByText('8 correct from 8 accepted attempts', { exact: false })).toBeVisible();
+  await expect(page.locator('dl[aria-label="Session XP tally"] div:has(dt:text-is("Correct answers")) dd')).toHaveText('8');
   expect(await json<SessionRecap>(page.request, recapPath)).toEqual(frozen);
   expect(new URL(page.url()).searchParams.get('seasonId')).toBe(season.id);
   for (const width of [1440, 390, 320]) {
@@ -120,7 +120,7 @@ test('daily training persists full and partial recaps, unique day credit, Honors
   expect(honors.length).toBeGreaterThan(0);
   const mastery = await json<{ honors: { title: string }[] }>(page.request, '/api/v1/profile/me');
   expect(mastery.honors.length).toBeGreaterThan(0);
-  const detail = page.getByRole('button', { name: `View ${mastery.honors[0].title} requirements`, exact: true }).first();
+  const detail = page.getByRole('button', { name: `${mastery.honors[0].title}: view details`, exact: true }).first();
   await detail.click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -131,7 +131,7 @@ test('daily training persists full and partial recaps, unique day credit, Honors
   await page.getByRole('button', { name: 'Locked', exact: true }).click();
   await assertNoOverflow(page);
   await page.goto(`/student/progress?seasonId=${season.id}`);
-  await expect(page.getByRole('heading', { name: 'Your passage progress', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your assigned passages', exact: true })).toBeVisible();
   const journey = await json<PassageJourneyPage>(page.request, `/api/v1/progress/me/journey?seasonId=${season.id}`);
   expect(journey.chapters.reduce((sum, chapter) => sum + chapter.seenCount, 0)).toBeGreaterThan(0);
   await page.goto(`/student?seasonId=${season.id}`);

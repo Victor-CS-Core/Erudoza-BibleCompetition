@@ -297,3 +297,25 @@ it('retains membership and history after removing a student assignment', async (
         status: string;
     }).status).toBe('ContentReady');
 });
+it('KRONO-83: the role on a saved assignment can be changed by the coach and by the learner themself', async () => {
+    const { season, pack, student } = await setup('krono83-role');
+    expect((await call(`/seasons/${season.id}/scope`, 'POST', { contentPackId: pack.id, includes: [passage], excludes: [] })).status).toBe(204);
+    const created = await (await call(`/seasons/${season.id}/assignments`, 'POST', { studentUserId: student.userId, contentPackId: pack.id, type: 'RequiredCoverage', range: passage })).json() as { id: string };
+    // Coach route: change applies in place (same id), invalid roles are rejected without moving the stored type.
+    expect((await call(`/seasons/${season.id}/assignments/${created.id}/role`, 'PUT', { type: 'OptionalReview' })).status).toBe(204);
+    const roster = await (await call(`/seasons/${season.id}/assignments`)).json() as { id: string; type: string }[];
+    expect(roster.find(a => a.id === created.id)?.type).toBe('OptionalReview');
+    expect((await call(`/seasons/${season.id}/assignments/${created.id}/role`, 'PUT', { type: 'Bogus' })).status).toBe(400);
+    const after = await (await call(`/seasons/${season.id}/assignments`)).json() as { id: string; type: string }[];
+    expect(after.find(a => a.id === created.id)?.type).toBe('OptionalReview');
+    // Personal route: the learner re-roles their own assignment back.
+    const login = await app.fetch('/api/v1/auth/login', { method: 'POST', headers: { Origin: 'https://erudoza.test', 'Content-Type': 'application/json' }, body: JSON.stringify({ identifier: 'krono83-role', password: 'Testing!123' }) });
+    const studentCookie = login.headers.get('set-cookie')!.split(';')[0];
+    expect((await call(`/seasons/${season.id}/my-assignments/${created.id}/role`, 'PUT', { type: 'PrimarySpecialist' }, studentCookie)).status).toBe(204);
+    const mine = await (await call(`/seasons/${season.id}/my-assignments`, 'GET', undefined, studentCookie)).json() as { id: string; type: string }[];
+    expect(mine.find(a => a.id === created.id)?.type).toBe('PrimarySpecialist');
+    // A second student's assignment is not reachable through the personal route.
+    const student2 = await (await call('/students', 'POST', { userName: 'krono83-other', displayName: 'Other', password: 'Testing!123' })).json() as { userId: string };
+    const theirs = await (await call(`/seasons/${season.id}/assignments`, 'POST', { studentUserId: student2.userId, contentPackId: pack.id, type: 'PrimarySpecialist', range: passage })).json() as { id: string };
+    expect((await call(`/seasons/${season.id}/my-assignments/${theirs.id}/role`, 'PUT', { type: 'OptionalReview' }, studentCookie)).status).toBe(404);
+});

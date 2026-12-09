@@ -8,6 +8,7 @@
    buttons (user phone report, 2026-11-23). */
 .study-action-note { margin: var(--er-space-3) 0 0; }
 .student-challenge .student-study-actions [data-testid=submit-answer] { flex: 1 1 auto; }
+.student-challenge [role="timer"] { font-variant-numeric: tabular-nums; }
 .student-study-actions .ds-button-primary { flex: 1 1 200px; }
 .student-feedback { margin-top: var(--er-space-6); padding-top: var(--er-space-6); border-top: 1px solid var(--er-border); }
 /* Word-level answer diff: missed = warning wash + underline, extra = danger
@@ -50,9 +51,21 @@
 /* Daily training compositions share all control, type and color primitives. */
 .training-dashboard { display: grid; gap: var(--er-space-6); }
 .training-dashboard > .ds-page-header { margin-bottom: 0; }
-.training-hq-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(260px, 1fr); gap: 24px; align-items: start; }
+.training-hq-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
 .training-hq-grid > * { min-width: 0; }
-.training-hq-aside { display: grid; gap: 24px; }
+/* KRONO-95: at wide widths the This week panel's sections arrange in two
+   columns — streak, goal and milestone stacked on the left, bonus quests in
+   their own column with a divider — instead of one tall stack. */
+@media (min-width: 1000px) {
+  .training-this-week { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); grid-template-areas: "title title" "streak quests" "goal quests" "milestone quests"; column-gap: 36px; }
+  .training-this-week > .training-panel-title { grid-area: title; }
+  .training-this-week .training-week-streak { grid-area: streak; }
+  .training-this-week .training-week-goal { grid-area: goal; }
+  .training-this-week .training-week-milestone { grid-area: milestone; }
+  .training-this-week .training-week-quests { grid-area: quests; border-top: 0; margin-top: 12px; padding-top: 0; border-left: 1px solid var(--er-border); padding-left: 36px; }
+  /* With no bonus quests to fill the right column, keep the sections stacked full width. */
+  .training-this-week:not(:has(> .training-week-quests)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "streak" "goal" "milestone"; }
+}
 .training-mission.ds-panel { position: relative; overflow: hidden; padding: 0; }
 .training-mission-main { position: relative; padding: var(--er-space-6); display: grid; gap: var(--er-space-4); align-content: start; }
 .training-mission-main h2 { font-size: 1.5rem; margin: 0; letter-spacing: -.02em; }

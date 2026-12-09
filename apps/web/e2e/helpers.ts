@@ -11,7 +11,7 @@ export async function assertNoOverflow(page: Page) {
   expect(size.scroll).toBeLessThanOrEqual(size.width + 1);
 }
 export async function openCommandCenter(page: Page) {
-  await page.getByRole("button", { name: /^Search sections, (students|seasons), or actions$/ }).click();
+  await page.getByRole("button", { name: "Search sections or actions", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Command center", exact: true });
   await expect(dialog).toBeVisible();
   return dialog;

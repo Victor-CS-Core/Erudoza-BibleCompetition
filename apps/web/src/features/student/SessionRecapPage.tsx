@@ -80,7 +80,7 @@ export function SessionRecapPage() {
             ...(data.spellingCorrected && data.spellingCorrected > 0 ? [{ label: "Spelling fixes", value: data.spellingCorrected }] : []),
             { label: "Answers given", value: data.attempted },
             { label: "Session goal (cards)", value: data.targetCardCount },
-            { label: "XP earned", value: `+${data.xp.earned}` },
+            ...(data.xp ? [{ label: "XP earned", value: `+${data.xp.earned}` }] : []),
           ];
           if (data.levelUp) return <MomentCard level="big" title="Level up!" description={`${data.levelUp.fromName} → ${data.levelUp.toName}`} artwork={<LevelCrest level={data.levelUp.to} levelName={data.levelUp.toName} size="moment" />} tally={tally} />;
           if (featuredMilestone) return <MomentCard level="big" title={featuredMilestone.title} description={featuredMilestone.scopeLabel} artwork={<HonorArtwork {...honorAsset(featuredMilestone.key)} size={176} />} tally={tally}>

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { advanceReview, initialReview, groupRecallEvidence } from './review';
+import { advanceReview, byMostRecentMiss, initialReview, groupRecallEvidence } from './review';
 import fixtures from './rubric-fixtures.json';
 it('recognition and aided success cannot postpone failed recall; early success cannot simulate delay', () => {
     let s = initialReview('t');
@@ -32,4 +32,16 @@ it('groups same-target parts and derives recognition/strict-skill evidence from 
     const result = groupRecallEvidence(q as never, targets as never, ['A', 'wrong'], 'attempt', 1000, true);
     expect(result).toEqual([{ attemptId: 'attempt', targetId: t, questionId: q.id, atMs: 1000, earnedPoints: 1, availablePoints: 3, unaided: true, recall: true }]);
     expect(groupRecallEvidence(q as never, [{ ...targets[0], skill: 'ExactWords' }] as never, ['A', 'B'], 'attempt', 1000, true)[0].recall).toBe(false);
+});
+
+describe('KRONO-4 Task 6: missed targets order most-recently-missed first', () => {
+  it('sorts by failedSequence descending, null last', () => {
+    const rows = [
+      { targetId: 'old-miss', failedSequence: 3 },
+      { targetId: 'no-sequence', failedSequence: null },
+      { targetId: 'recent-miss', failedSequence: 17 },
+      { targetId: 'mid-miss', failedSequence: 9 },
+    ];
+    expect([...rows].sort(byMostRecentMiss).map(r => r.targetId)).toEqual(['recent-miss', 'mid-miss', 'old-miss', 'no-sequence']);
+  });
 });

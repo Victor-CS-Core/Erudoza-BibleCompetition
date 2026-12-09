@@ -17,7 +17,7 @@ test("coach can reset a student password and the student can sign in", async ({ 
   await page.getByTestId(`reset-password-${userName}`).click();
   await page.getByTestId("reset-password-input").fill("NewPass!234");
   await page.getByRole("dialog").getByRole("button", { name: "Save password" }).click();
-  await expect(page.getByTestId("reset-password-status")).toContainText("Password updated");
+  await expect(page.getByText("Password updated.", { exact: true })).toBeVisible();
 
 
   await logout(page);

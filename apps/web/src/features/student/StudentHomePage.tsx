@@ -95,7 +95,7 @@ export function StudentHomePage() {
   // passages demote into the "More ways to practice" disclosure as its first
   // item; when the next passage IS the primary, its panel stays in place.
   const passagesDemoted = !!startDeck || !!starterAction;
-  const heroXp = data ? { total: data.xp.total, xpIntoLevel: data.xp.xpIntoLevel, xpForNext: data.xp.xpForNext, nextLevelName: nextLevelName(data.xp.level), level: data.xp.level, levelName: data.xp.levelName } : null;
+  const heroXp = data?.xp ? { total: data.xp.total, xpIntoLevel: data.xp.xpIntoLevel, xpForNext: data.xp.xpForNext, nextLevelName: nextLevelName(data.xp.level), level: data.xp.level, levelName: data.xp.levelName } : null;
   return <div className="training-dashboard student-home">
     <PlayerCard
       className="training-hq-hero"
@@ -121,7 +121,7 @@ export function StudentHomePage() {
       <div className="training-hq-grid">
         <Panel className="training-this-week game-quest-board">
           <div className="training-panel-title"><div className="training-streak-title"><AppIcon name="flame" /><h2>This week</h2></div><Badge tone={todayCredited ? "success" : "neutral"}>{todayCredited ? "Practiced today" : "Not yet today"}</Badge></div>
-          {data.streak && <section aria-label="Practice streak">
+          {data.streak && <section className="training-week-streak" aria-label="Practice streak">
             <p className="training-week-count" aria-label={`${data.streak.current} day practice streak`}><strong>{data.streak.current} <span>{data.streak.current === 1 ? "day" : "days"}</span></strong><span>in a row</span></p>
             <div className="training-streak-heatmap is-weekly" role="img" aria-label={`This week: ${data.week.days.filter(day => day.credited).length} of ${data.week.days.length} days practiced`}>
               {data.week.days.map(day => <span key={day.localDate} title={`${day.localDate}${day.credited ? " \u00b7 practiced" : ""}${day.isToday ? " \u00b7 today" : ""}`} className={`${day.credited ? "is-credited" : ""}${day.isToday ? " is-today" : ""}`} />)}
@@ -129,13 +129,13 @@ export function StudentHomePage() {
             <p>{data.streak.state === "active" ? "Keep it going \u2014 practice today to extend it." : data.streak.state === "paused" ? "Paused, not lost. Practice today to keep your streak alive." : "Practice today to start your first streak."}</p>
             {data.streak.best > data.streak.current && <p><small>Best streak: {data.streak.best} {data.streak.best === 1 ? "day" : "days"}</small></p>}
           </section>}
-          <section aria-label="Weekly practice goal">
+          <section className="training-week-goal" aria-label="Weekly practice goal">
             <div className="training-panel-title"><h3>Weekly practice goal</h3><Button variant="ghost" size="compact" aria-label="Edit weekly goal" onClick={() => setGoalOpen(true)}>Edit goal</Button></div>
             <p className="training-week-count" aria-label={`${data.week.completedDays} of ${data.week.target} practice days`}><strong>{data.week.completedDays} <span>of</span> {data.week.target}</strong><span>practice days this week</span></p>
             <p>{todayCredited ? "Today counts toward your weekly practice goal." : "Complete today\u2019s practice to count toward your weekly goal."}</p>
             {data.preferences.pending && <p>Next week: {data.preferences.pending.weeklyTarget} days.</p>}
           </section>
-          {!!data.quests.length && <section aria-label="Bonus quests">
+          {!!data.quests?.length && <section className="training-week-quests" aria-label="Bonus quests">
             <div className="training-panel-title"><h3>Today’s bonus quests</h3></div>
             <p className="training-quest-note">Little extras — no penalty for skipping.</p>
             <ul className="training-quest-list">{data.quests.map(quest => <QuestCard key={quest.key} quest={quest} />)}</ul>
@@ -145,7 +145,7 @@ export function StudentHomePage() {
               <p><small>Finish all three for a +25 XP triple bonus.</small></p>
             </div>
           </section>}
-          <section aria-label="Next milestone">
+          <section className="training-week-milestone" aria-label="Next milestone">
             <div className="training-panel-title"><h3>{nextHonor ? "Your next milestone" : "Practice milestones"}</h3><Link to={link("/student/honors")}>View Achievement patches and requirements<AppIcon name="arrow" /></Link></div>
             {nextHonor ? <PatchDisplay variant="teaser" title={nextHonor.title} artwork={<HonorArtwork {...honorAsset(nextHonor.key)} size={72} muted />} requirement={nextHonor.scopeLabel} completed={nextHonor.completed} target={nextHonor.target} /> : <p>Keep practicing — your next milestone shows up here when you are close.</p>}
           </section>

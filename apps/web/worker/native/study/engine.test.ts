@@ -228,3 +228,43 @@ describe('TrueFalse single-word substitution (Q7)',()=>{
   expect(card.answerKey.canonicalAnswer).toBe('False');
  });
 });
+
+describe('KRONO-4 cloze density (Task 5)', () => {
+  const v3 = { ...request, generatorVersion: 'memory-v3' as const };
+  const hidden = (r: ActivityRequest) => generateActivity('MissingWords', r).payload.tokens.filter(t => t.hidden).length;
+  // Fixture verse: 12 hideable words (all tokens have letters and length > 2).
+  it('hides within the stated bands in honor sessions', () => {
+    const honor = { ...v3, evidenceProfile: 'memory-honor-v2' as const };
+    expect(hidden({ ...honor, clozeDensity: 'some' })).toBe(4); // 33% of 12, band 25-40%
+    expect(hidden({ ...honor, clozeDensity: 'most' })).toBe(8); // 67% of 12, band 55-70%
+    expect(hidden({ ...honor, clozeDensity: 'every' })).toBe(12); // 100%
+    const card = generateActivity('MissingWords', { ...honor, clozeDensity: 'most' });
+    expect(card.payload.clozeDensity).toBe('most');
+    expect(card.payload.clozeCapped).toBe(false);
+  });
+  it('caps every density at the cued formula in Warmup sessions and says so', () => {
+    const cued = { ...v3, evidenceProfile: 'memory-cued-v3' as const };
+    // Cued cap for 12 eligible: min(11, max(1, ceil(12*0.7))) = 9.
+    expect(hidden({ ...cued, clozeDensity: 'some' })).toBe(4);
+    expect(hidden({ ...cued, clozeDensity: 'most' })).toBe(8);
+    const every = generateActivity('MissingWords', { ...cued, clozeDensity: 'every' });
+    expect(every.payload.tokens.filter(t => t.hidden)).toHaveLength(9);
+    expect(every.payload.clozeCapped).toBe(true);
+    expect(generateActivity('MissingWords', { ...cued, clozeDensity: 'some' }).payload.clozeCapped).toBe(false);
+  });
+  it('keeps the per-bucket defaults when density is absent', () => {
+    const cued = { ...v3, evidenceProfile: 'memory-cued-v3' as const };
+    expect(hidden(cued)).toBe(9); // cap formula, as today
+    const honor5 = { ...v3, evidenceProfile: 'memory-honor-v2' as const, difficulty: 5 };
+    expect(hidden(honor5)).toBe(11); // difficulty-derived count: tokens.length - 1, as today
+    expect(hidden(request)).toBe(3); // legacy difficulty mapping (d3 -> floor(12/4)), as today
+  });
+  it('hides at least one word on a tiny verse and stays monotonic', () => {
+    const tiny = { ...v3, evidenceProfile: 'memory-honor-v2' as const, sourceUnit: { ...unit, canonicalText: 'grace and truth came' } };
+    const some = hidden({ ...tiny, clozeDensity: 'some' }), most = hidden({ ...tiny, clozeDensity: 'most' }), every = hidden({ ...tiny, clozeDensity: 'every' });
+    expect(some).toBeGreaterThanOrEqual(1);
+    expect(some).toBeLessThanOrEqual(most);
+    expect(most).toBeLessThanOrEqual(every);
+    expect(every).toBe(4); // 'and' is length 3? no: and=3 letters -> hideable; all 4 hideable
+  });
+});

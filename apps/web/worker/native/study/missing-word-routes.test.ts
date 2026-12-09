@@ -106,3 +106,45 @@ it('enforces structured identity and answer-only fields before answered-card rep
   ]) expect((await request(`${base}/attempts`,'POST',{...body,clientSubmissionId:'new-key',missingWordAnswers,...payload})).status,JSON.stringify(payload)).toBe(400);
   expect(await evidence()).toEqual(before);
 });
+
+it('KRONO-4 Task 8: Easy typing is carried by the session, forgives short slips at grading, and is ignored in Simulation', async () => {
+  const run = async (startBody: Record<string, unknown>) => {
+    const session = await (await request('/api/v1/study/sessions', 'POST', startBody)).json() as Session;
+    const base = `/api/v1/study/sessions/${session.id}`;
+    await request(`${base}/next`);
+    const saved = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='session' AND id=?").bind(session.id).first<{ data: string }>())!.data) as Session;
+    const card = saved.cards[0];
+    card.payload.tokens = [{ index: 0, text: 'Visible', hidden: false }, { index: 2, text: 'in', hidden: true }, { index: 3, text: 'the', hidden: true }];
+    card.payload.prompt = 'Visible ____ ____'; card.answerKey.canonicalAnswer = 'in the';
+    await app.db.prepare("UPDATE Records SET data=?,revision=revision+1 WHERE kind='session' AND id=?").bind(JSON.stringify(saved), session.id).run();
+    const response = await request(`${base}/attempts`, 'POST', { clientSubmissionId: crypto.randomUUID(), challengeCardId: card.id, responseTimeMs: 42, hintsUsed: false, missingWordAnswers: [{ index: 2, text: 'im' }, { index: 3, text: 'the' }] });
+    expect(response.status).toBe(200);
+    const result = await response.json() as { score: number; missingWordResults: { index: number; spelling: boolean }[]; spellingEligible?: number[]; attemptId: string };
+    const attempt = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='attempt' AND id=?").bind(result.attemptId).first<{ data: string }>())!.data) as Attempt;
+    return { session: saved, result, attempt };
+  };
+
+  // 'im' for 'in' is a distance-1 slip on a 2-letter word: outside today's
+  // spelling class. With Easy typing on, it is classified as a spelling slip
+  // (second chance offered) AND the approved seam pays half the blank at
+  // first grading: (1 correct + 1/2) / 2 = 75, written into attempt.score.
+  // The attempt carries the server's assisted stamp.
+  const on = await run({ seasonId: season, mode: 'Practice', easyTyping: true });
+  expect(on.session.easyTyping).toBe(true);
+  expect(on.result.missingWordResults.find(r => r.index === 2)?.spelling).toBe(true);
+  expect(on.result.spellingEligible).toEqual([2]);
+  expect(on.result.score).toBe(75);
+  expect(on.attempt.score).toBe(75);
+  expect(on.attempt.assistedEasyTyping).toBe(true);
+
+  const off = await run({ seasonId: season, mode: 'Practice' });
+  expect(off.result.missingWordResults.find(r => r.index === 2)?.spelling).toBe(false);
+  expect(off.result.spellingEligible).toBeUndefined();
+  expect(off.result.score).toBe(50); // seam off: one of two right, nothing more
+  expect(off.attempt.assistedEasyTyping).toBeUndefined();
+
+  const sim = await run({ seasonId: season, mode: 'Simulation', easyTyping: true });
+  expect(sim.result.missingWordResults.find(r => r.index === 2)?.spelling).toBe(false);
+  expect(sim.result.score).toBe(50); // Simulation never applies the seam
+  expect(sim.attempt.assistedEasyTyping).toBeUndefined();
+});
