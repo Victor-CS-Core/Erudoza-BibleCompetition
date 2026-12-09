@@ -13,6 +13,13 @@
 .public-hero .ds-display-header h1 span { display:block; }
 .public-hero .ds-display-header p { max-width:610px; margin-top:24px; }
 .public-actions { display:flex; flex-wrap:wrap; gap:14px; margin:0 0 18px; }
+/* KRONO-89: the demo action is a ghost button sitting on the hero
+   photography — its teal text measured ~2.6:1 over the art. On the hero it
+   carries a translucent navy chip with white text instead (the roadmap
+   page's home-pill pattern): white on the chip stays above 4.5:1 even
+   over a pure-white patch of photo, and far higher over the real art. */
+.public-actions .ds-button-ghost { color:#fff; background:rgba(8,20,38,.68); }
+@media (hover:hover) { .public-actions .ds-button-ghost:hover:not(:disabled) { background:rgba(8,20,38,.84); } }
 .public-actions .ds-button { min-width:250px; }
 .public-actions svg { width:22px; height:22px; }
 .public-access-note { margin:0; }
@@ -113,4 +120,20 @@
   .public-legal-body { padding:32px 20px 48px; }
   .public-legal-meta dl { grid-template-columns:1fr; gap:2px 0; }
   .public-legal-meta dd { margin-bottom:10px; }
+}
+
+/* Public sample-question pages (/try/<season>/<book>, Task 16). Layout only;
+   type, surfaces and controls use the design system. */
+.public-samples { display:flex; flex-direction:column; }
+.public-samples .public-header { position:static; background:var(--er-navy-surface); }
+.public-samples-body { width:min(100%,1200px); margin:0 auto; padding:56px 48px 64px; }
+.public-samples-body .ds-page-header { max-width:76ch; margin-bottom:8px; }
+.public-samples-list { display:grid; gap:20px; max-width:76ch; margin:28px 0 40px; }
+.public-sample-question { font-size:1.06rem; line-height:1.5; margin:6px 0 16px; }
+.public-sample-answer { margin:14px 0 0; line-height:1.55; }
+.public-samples-cta { max-width:76ch; }
+.public-samples-cta p { margin:10px 0 18px; max-width:56ch; }
+.public-samples-cta .ds-caption { margin:14px 0 0; }
+@media(max-width:760px) {
+  .public-samples-body { padding:32px 20px 48px; }
 }

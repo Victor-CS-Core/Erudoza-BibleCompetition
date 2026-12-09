@@ -67,7 +67,7 @@ export async function pbeDailyJourney(page: Page, info: TestInfo) {
     const hidden = memoryCard.tokens.filter(token => token.hidden);
     expect(hidden.length).toBeGreaterThan(0);
     expect(hidden.every(token => token.display === '____')).toBe(true);
-    const memoryPassage = page.getByRole('group', { name: 'Passage with missing words' });
+    const memoryPassage = page.getByRole('group', { name: 'Fill-in-the-blank passage' });
     await expect(memoryPassage).toBeVisible();
     for (const [ordinal] of hidden.entries()) await expect(memoryPassage.getByRole('textbox', { name: `Blank ${ordinal + 1} of ${hidden.length}`, exact: true })).toHaveValue('');
     await expect(page.getByRole('heading', { name: 'PBE practice', exact: true })).toHaveCount(0);
@@ -81,8 +81,13 @@ export async function pbeDailyJourney(page: Page, info: TestInfo) {
             const firstResponse = page.waitForResponse(r => /\/study\/sessions\/[^/]+\/next$/.test(r.url()));
             if (repeat === 0)
                 await page.getByTestId('start-todays-deck').click();
-            else
-                await page.getByRole('link', { name: 'Practice another drill', exact: true }).click();
+            else {
+                // The completed deck restarts from its recap: HQ links to
+                // the recap, and the recap's Practice again starts a fresh
+                // session that draws the next card.
+                await page.getByRole('link', { name: 'See today’s recap' }).click();
+                await page.getByRole('link', { name: 'Practice again', exact: true }).click();
+            }
             let card = await (await firstResponse).json() as PbeSessionCard;
             expect(card.format).toBe('Pbe');
             const sid = card.sessionId, selected = new Set<string>();

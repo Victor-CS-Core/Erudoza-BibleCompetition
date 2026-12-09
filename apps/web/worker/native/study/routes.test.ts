@@ -386,3 +386,83 @@ it('rejects passage scopes it cannot honor', async () => {
   const both = await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Practice', passageScope: { assignmentId: 'assignment', knowledgeUnitId: sourceIds[0] } });
   expect(both.status).toBe(400);
 });
+
+it('KRONO-4 Task 5: cloze density travels on GET next, caps honestly, survives reblank', async () => {
+  type CardDto = { id: string; activityType: string; tokens: { hidden: boolean }[]; clozeDensity?: string; clozeCapped?: boolean };
+  const hiddenOf = (c: CardDto) => c.tokens.filter(t => t.hidden).length;
+  // Earlier tests in this file leave the season with pbeEnabled=false; the
+  // versioned-Memory path needs it on, and Advanced purpose needs the
+  // membership difficulty at Advanced.
+  await app.db.prepare("UPDATE Records SET data=json_set(data,'$.pbeEnabled',json('true')),revision=revision+1 WHERE kind='season' AND id=?").bind(season).run();
+  await app.db.prepare("UPDATE Records SET data=json_set(data,'$.difficulty','Advanced'),revision=revision+1 WHERE kind='membership'").run();
+  // Synthetic verses: 8 tokens, 7 hideable. Cued cap = 5; some = 2; most = 4; every = 7.
+  const warmup = await (await request('/api/v1/study/sessions', 'POST', { seasonId: season, format: 'Memory', memoryChallenge: 'Warmup' })).json() as { id: string };
+  const wbase = `/api/v1/study/sessions/${warmup.id}`;
+  const everyCard = await (await request(`${wbase}/next?clozeDensity=every`)).json() as CardDto;
+  expect(everyCard.activityType).toBe('MissingWords');
+  expect(hiddenOf(everyCard)).toBe(5); // capped at the cued formula
+  expect(everyCard.clozeDensity).toBe('every');
+  expect(everyCard.clozeCapped).toBe(true);
+  // A bad param on a pending-card return is ignored (idempotent resume), not a 400.
+  const pending = await request(`${wbase}/next?clozeDensity=banana`);
+  expect(pending.status).toBe(200);
+  expect((await pending.json() as CardDto).id).toBe(everyCard.id);
+
+  const warmup2 = await (await request('/api/v1/study/sessions', 'POST', { seasonId: season, format: 'Memory', memoryChallenge: 'Warmup' })).json() as { id: string };
+  expect((await request(`/api/v1/study/sessions/${warmup2.id}/next?clozeDensity=banana`)).status).toBe(400);
+  const someCard = await (await request(`/api/v1/study/sessions/${warmup2.id}/next?clozeDensity=some`)).json() as CardDto;
+  expect(hiddenOf(someCard)).toBe(2);
+  expect(someCard.clozeCapped).toBe(false);
+
+  const honor = await (await request('/api/v1/study/sessions', 'POST', { seasonId: season, format: 'Memory', memoryChallenge: 'Advanced' })).json() as { id: string };
+  const hbase = `/api/v1/study/sessions/${honor.id}`;
+  const honorEvery = await (await request(`${hbase}/next?clozeDensity=every`)).json() as CardDto;
+  expect(hiddenOf(honorEvery)).toBe(7);
+  expect(honorEvery.clozeCapped).toBe(false);
+
+  const honor2 = await (await request('/api/v1/study/sessions', 'POST', { seasonId: season, format: 'Memory', memoryChallenge: 'Advanced' })).json() as { id: string };
+  const hb2 = `/api/v1/study/sessions/${honor2.id}`;
+  const mostCard = await (await request(`${hb2}/next?clozeDensity=most`)).json() as CardDto;
+  expect(hiddenOf(mostCard)).toBe(4);
+  const reblanked = await (await request(`${hb2}/reblank`, 'POST', { challengeCardId: mostCard.id })).json() as CardDto;
+  expect(hiddenOf(reblanked)).toBe(4); // density preserved across reblank
+  expect(reblanked.clozeDensity).toBe('most');
+
+  const sim = await (await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Simulation' })).json() as { id: string };
+  const simCard = await (await request(`/api/v1/study/sessions/${sim.id}/next?clozeDensity=some`)).json() as CardDto;
+  // Ignored in Simulation: the card falls back to the session's own default
+  // (this season stamps v3/cued on every start, so the cued cap of 5) —
+  // 'some' would have hidden only 2 if the parameter were honoured.
+  expect(hiddenOf(simCard)).toBe(5);
+  expect(simCard.clozeDensity).toBeUndefined();
+}, 30000);
+
+it('KRONO-4 Task 6: Review serves weak-first by persisted lastScore and never repeats a struggling verse first', async () => {
+  await app.db.prepare("DELETE FROM Records WHERE kind='mastery' AND season_id=?").bind(season).run();
+  const base = { studentUserId: TEST_USER, seasonId: season, algorithmVersion: MASTERY_VERSION, lastSeenAt: '2020-01-01T00:00:00Z', streak: 0, recognition: 0, exactWording: 0, reference: 0, sequence: 0, factualRecall: 0, level: 'Learning' };
+  const seed = async (n: number, lastScore: number, reviewDueAt: string) => record('mastery', `${season}:${TEST_USER}:${sourceIds[n - 1]}`, { ...base, id: `${season}:${TEST_USER}:${sourceIds[n - 1]}`, sourceUnitId: sourceIds[n - 1], knowledgeUnitId: sourceIds[n - 1], reviewDueAt, lastScore }, season, TEST_USER);
+  await seed(1, 100, '2020-01-01T00:00:00Z'); // graduated, earliest due date
+  await seed(2, 20, '2020-06-01T00:00:00Z');  // weak (class 1)
+  await seed(3, 75, '2020-03-01T00:00:00Z');  // near-miss (class 2)
+  const review = await (await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode: 'Review' })).json() as { id: string; targetCardCount: number };
+  expect(review.targetCardCount).toBe(3);
+  const rbase = `/api/v1/study/sessions/${review.id}`;
+  const order: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const card = await (await request(`${rbase}/next`)).json() as { id: string; citation: string };
+    const saved = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='session' AND id=?").bind(review.id).first<{ data: string }>())!.data) as Session;
+    const stored = saved.cards.find(c => c.id === card.id)!;
+    // Identify the served source from the stored card (citations vary by
+    // activity type; the source unit does not).
+    order.push(`Genesis 1:${sourceIds.indexOf(stored.sourceUnitId) + 1}`);
+    // First card answered WRONG on purpose: its verse stays class 1 and due
+    // immediately, so the anti-repeat assertion below is real.
+    const answer = i === 0 ? 'not the verse at all' : stored.answerKey.canonicalAnswer;
+    await request(`${rbase}/attempts`, 'POST', { clientSubmissionId: `k4-order-${i}`, challengeCardId: card.id, submittedAnswer: answer, responseTimeMs: 10, hintsUsed: false });
+  }
+  // Weak first, then near-miss, then graduated — and the failed weak verse
+  // is NOT re-served second (the count key outranks class for repeats).
+  expect(order).toEqual(['Genesis 1:2', 'Genesis 1:3', 'Genesis 1:1']);
+  const weak = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='mastery' AND season_id=? AND json_extract(data,'$.knowledgeUnitId')=?").bind(season, sourceIds[1]).first<{ data: string }>())!.data) as Mastery;
+  expect(weak.lastScore).toBe(0); // the wrong attempt stamped its real score
+}, 30000);

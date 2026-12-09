@@ -131,6 +131,10 @@ export type ChallengeCard = {
    * re-dealt (Shuffle blanks) and the per-card limit. */
   blankShuffles?: number;
   blankShuffleLimit?: number;
+  /** Fill in the Blank only (memory-v3 sessions): the cloze density this
+   * card was generated with, and whether the Warmup cap bound it. */
+  clozeDensity?: "some" | "most" | "every";
+  clozeCapped?: boolean;
 };
 
 export interface MissingWordAnswer { index: number; text: string }

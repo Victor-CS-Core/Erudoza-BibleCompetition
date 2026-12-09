@@ -42,8 +42,8 @@ export async function acceptDirectInvitation(request: Request, env: Env): Promis
       AND EXISTS(SELECT 1 FROM CoachInvitations i WHERE i.id=? AND ${liveInvitation}
         AND (SELECT COUNT(*) FROM Users u WHERE u.org_id=i.org_id AND u.active=1 AND u.kind='Adult')<20)`)
       .bind(userId, invitation.org_id, email, email, displayName, role, hash, credentialVersion, now, email, email, invitation.id, Date.now()),
-    env.DB.prepare("INSERT INTO Sessions(token_hash,user_id,credential_version,expires_at) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM Users WHERE id=?)")
-      .bind(sessionHash, userId, credentialVersion, expiresAt, userId),
+    env.DB.prepare("INSERT INTO Sessions(token_hash,user_id,credential_version,expires_at,last_seen_at) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM Users WHERE id=?)")
+      .bind(sessionHash, userId, credentialVersion, expiresAt, now, userId),
     env.DB.prepare("UPDATE CoachInvitations SET status='accepted',accepted_user_id=? WHERE id=? AND status='pending' AND EXISTS(SELECT 1 FROM Users WHERE id=?)").bind(userId, invitation.id, userId),
   ]);
   if (results[0].meta.changes !== 1 || results[2].meta.changes !== 1) throw new HttpError(400, "This invitation is unavailable. Ask your coach for a new invitation.");

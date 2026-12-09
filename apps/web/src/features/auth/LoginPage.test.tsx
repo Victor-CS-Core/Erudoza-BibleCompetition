@@ -107,7 +107,21 @@ describe("LoginPage Field Guide Academy", () => {
     submitSignIn("daniel.student", "DevStudent!234");
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/student"));
-    expect(login).toHaveBeenCalledWith("daniel.student", "DevStudent!234");
+    expect(login).toHaveBeenCalledWith("daniel.student", "DevStudent!234", false);
+  });
+
+  it("offers Remember this device, unchecked by default, and passes it through when checked", async () => {
+    login.mockResolvedValue(student());
+    renderLogin();
+
+    const checkbox = screen.getByTestId("login-remember");
+    expect(checkbox).not.toBeChecked();
+    expect(screen.getByText(/Only on your own device/)).toBeInTheDocument();
+
+    fireEvent.click(checkbox);
+    submitSignIn("daniel.student", "DevStudent!234");
+
+    await waitFor(() => expect(login).toHaveBeenCalledWith("daniel.student", "DevStudent!234", true));
   });
 
   it("sends an adult to /admin after login", async () => {
@@ -117,7 +131,7 @@ describe("LoginPage Field Guide Academy", () => {
     submitSignIn("admin@erudoza.local", "DevAdmin!234");
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/admin"));
-    expect(login).toHaveBeenCalledWith("admin@erudoza.local", "DevAdmin!234");
+    expect(login).toHaveBeenCalledWith("admin@erudoza.local", "DevAdmin!234", false);
   });
 
   it("stays on /login when sign-in fails", async () => {

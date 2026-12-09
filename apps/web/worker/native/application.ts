@@ -84,7 +84,7 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         return libraryResult;
     // Learner-scoped personal assignment routes authorize themselves with requireLearner;
     // they must run before the blanket admin gate so students are not rejected outright.
-    const personalSeason = !!seasonMatch && (seasonMatch[2] === '/my-assignments' || seasonMatch[2] === '/my-difficulty' || /^\/my-assignments\/[^/]+$/.test(seasonMatch[2]));
+    const personalSeason = !!seasonMatch && (seasonMatch[2] === '/my-assignments' || seasonMatch[2] === '/my-difficulty' || /^\/my-assignments\/[^/]+(?:\/role)?$/.test(seasonMatch[2]));
     if (!personalSeason) admin(ctx.actor);
     if(seasonMatch&&/^\/pbe-cooperation(?:\/(?:continue|students))?$/.test(seasonMatch[2])){
         const seasonId=seasonMatch[1],suffix=seasonMatch[2];
@@ -265,6 +265,20 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         await atomic(ctx,'season.personal-assignment.remove',[deletion(ctx,'assignment',a.value.id)],[guard,{kind:'assignment',id:a.value.id,revision:a.revision},{kind:'@active-learner',id:ctx.actor.userId,revision:0}]);
         return noContent();
     }
+    const personalRole = suffix.match(/^\/my-assignments\/([^/]+)\/role$/);
+    if (personalRole && method === 'PUT') {
+        // KRONO-83: a learner can re-role their own saved assignment. Mirrors
+        // the personal DELETE above: own rows only, no season write, no
+        // notification (a personal change does not notify the student themself).
+        await requireLearner(ctx); editable(s);
+        const a = await store.require<Assignment>('assignment', personalRole[1], orgId);
+        if (a.value.seasonId !== seasonId || a.value.studentUserId !== ctx.actor.userId) throw new HttpError(404, 'Assignment was not found.');
+        const input = await body<{ type: string }>(request, 4096);
+        if (!['PrimarySpecialist', 'RequiredCoverage', 'OptionalReview'].includes(input.type)) return fail('Assignment type is invalid.');
+        if (input.type !== a.value.type)
+            await atomic(ctx, 'season.personal-assignment.role', [store.update('assignment', a.value.id, orgId, { ...a.value, type: input.type }, a.revision)], [guard, { kind: 'assignment', id: a.value.id, revision: a.revision }, { kind: '@active-learner', id: ctx.actor.userId, revision: 0 }]);
+        return noContent();
+    }
     if ((suffix === '/assignments' || personal) && method === 'POST') {
         editable(s);
         const input = await body<{
@@ -326,6 +340,23 @@ export async function handleApplication(ctx: RequestContext): Promise<Response |
         const mid = memberId(seasonId, me.userId), old = await store.get<Membership>('membership', mid, orgId), m: Membership = { id: mid, seasonId, userId: me.userId, studentUserId: me.userId, difficulty: d };
         await atomic(ctx, 'season.my-difficulty', [old ? store.update('membership', mid, orgId, m, old.revision) : store.insertion('membership', mid, orgId, m, { seasonId, ownerId: me.userId })], [guard, { kind: '@active-learner', id: me.userId, revision: 0 }]);
         return json({ difficulty: d });
+    }
+    const assignmentRole = suffix.match(/^\/assignments\/([^/]+)\/role$/);
+    if (assignmentRole && method === 'PUT') {
+        // KRONO-83: re-role a saved assignment in place. The passage-correct
+        // route below rewrites the range and keeps the type; this is its
+        // counterpart for the type, keeping the id (and all progress) intact.
+        editable(s);
+        const a = await store.require<Assignment>('assignment', assignmentRole[1], orgId);
+        await student(ctx, a.value.studentUserId);
+        if (a.value.seasonId !== seasonId) throw new HttpError(404, 'Assignment was not found in this season.');
+        const input = await body<{ type: string }>(request, 4096);
+        if (!['PrimarySpecialist', 'RequiredCoverage', 'OptionalReview'].includes(input.type)) return fail('Assignment type is invalid.');
+        if (input.type !== a.value.type) {
+            const roleNotice = buildAssignmentNotification({ seasonId, seasonName: s.name, studentUserId: a.value.studentUserId, actorUserId: ctx.actor.userId, actorDisplayName: ctx.actor.displayName, action: 'updated', range: a.value });
+            await atomic(ctx, 'season.assignment.role', [store.update('assignment', a.value.id, orgId, { ...a.value, type: input.type }, a.revision), updateSeason(), store.insertion('notification', roleNotice.id, orgId, roleNotice, { seasonId, ownerId: a.value.studentUserId })], [guard, { kind: 'assignment', id: a.value.id, revision: a.revision }]);
+        }
+        return noContent();
     }
     const assignmentMatch = suffix.match(/^\/assignments\/([^/]+)(\/passage)?$/);
     if (assignmentMatch && (method === 'DELETE' && !assignmentMatch[2] || method === 'PUT' && assignmentMatch[2])) {

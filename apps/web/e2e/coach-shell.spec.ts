@@ -9,7 +9,7 @@ test("coach navigation and layouts remain usable on phone widths", async ({ page
     for (const [label, url] of [["Seasons", "/admin/seasons"], ["Students", "/admin/students"], ["Scripture library", "/admin/content"], ["Overview", "/admin"]]) {
       if (label === "Scripture library") {
         await dock.getByRole("button", { name: "More", exact: true }).click();
-        await page.getByRole("dialog", { name: "Command center", exact: true }).getByRole("link", { name: label, exact: true }).click();
+        await page.getByRole("dialog", { name: "Command center", exact: true }).getByRole("region", { name: "Resources", exact: true }).getByRole("link", { name: label, exact: true }).click();
       } else {
         await dock.getByRole("link", { name: label, exact: true }).click();
       }

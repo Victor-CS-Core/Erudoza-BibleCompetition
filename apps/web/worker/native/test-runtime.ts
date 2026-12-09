@@ -123,7 +123,7 @@ export async function createNativeTestApp(options:{d1Persist?:string;durableObje
   const bundleKey=JSON.stringify([!!options.delayAuthentication,!!options.beforePasswordHash,!!options.measureD1,!!options.beforeD1Statement,!!options.onD1Meter,!!options.replaceRoomAuthority,!!options.roomTestClock,!!options.roomStorageDiagnostics,!!options.replaceSoloAuthority,!!options.soloTestClock,!!options.clearCachesOnReset]);
   let bundlePromise=bundleCache.get(bundleKey);
   if(!bundlePromise){
-    bundlePromise=build({entryPoints:[new URL("./index.ts",import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,"$1")],bundle:true,write:false,format:"esm",platform:"neutral",target:"es2022",external:["cloudflare:workers","node:async_hooks"],plugins}).then(bundle=>bundle.outputFiles[0].text);
+    bundlePromise=build({entryPoints:[new URL("./index.ts",import.meta.url).pathname.replace(/^\/([A-Za-z]:)/,"$1")],bundle:true,write:false,format:"esm",platform:"neutral",target:"es2022",mainFields:["module","main"],external:["cloudflare:workers","node:async_hooks"],plugins}).then(bundle=>bundle.outputFiles[0].text);
     bundleCache.set(bundleKey,bundlePromise);
   }
   const script=await bundlePromise;

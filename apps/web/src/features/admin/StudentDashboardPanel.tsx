@@ -11,8 +11,8 @@ import { StudentSessionRecapDialog } from "./StudentSessionRecapDialog";
 import "../../styles/student-dashboard.css";
 
 const assignmentTypeLabels: Record<string, string> = {
-  PrimarySpecialist: "Specialist",
-  RequiredCoverage: "Required coverage",
+  PrimarySpecialist: "Required",
+  RequiredCoverage: "Required",
   OptionalReview: "Optional review",
 };
 

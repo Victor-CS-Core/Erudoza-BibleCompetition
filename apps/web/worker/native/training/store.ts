@@ -7,6 +7,7 @@ import type { Assignment, Source } from '../application/model';
 import type { Stored } from '../store';
 import type { Session, Attempt, Mastery } from '../study/routes';
 import { isScoredMasteryVersion, nextReview } from '../study/engine';
+import { byWeakFirst } from '../study/review-order';
 import type { BadgeProgress, TrainingPreferences, TrainingStep, SkillScores, SessionRecap, StartTrainingContext } from '../../../src/api/trainingTypes';
 import { addDays, effectivePreferences, resolveTrainingCalendar, validateZone } from './calendar';
 import { badgeCounters, fullTargetReached } from './rules';
@@ -202,7 +203,7 @@ export async function prepareStart(ctx: RequestContext, session: Session, source
     // passages covered only by Optional review assignments never become due.
     const roleAssignments = await ctx.store.list<Assignment>('assignment', ctx.orgId, { seasonId: session.seasonId, ownerId: ctx.actor.userId });
     const requiredKids = new Set(requiredSources(sources, roleAssignments).map(kid));
-    const due = [...new Set(mastery.filter(m => Date.parse(m.reviewDueAt) <= Date.parse(session.createdAtUtc) && requiredKids.has(m.knowledgeUnitId)).sort((a, b) => a.reviewDueAt.localeCompare(b.reviewDueAt) || a.knowledgeUnitId.localeCompare(b.knowledgeUnitId)).map(m => m.knowledgeUnitId))].slice(0, 8);
+    const due = [...new Set(mastery.filter(m => Date.parse(m.reviewDueAt) <= Date.parse(session.createdAtUtc) && requiredKids.has(m.knowledgeUnitId)).sort(byWeakFirst).map(m => m.knowledgeUnitId))].slice(0, 8);
     const replacing = !!prior && (prior.value.scopeVersion !== fingerprint || prior.value.invalidated);
     if (replacing) {
         mid = `${headId}:${(head?.value.revision ?? prior.value.revision) + 1}`;
@@ -237,6 +238,10 @@ export async function applyAcceptedAttempt(ctx: RequestContext, session: Session
     const w: Writes = { statements: [], guards: [] }, old = await preference(ctx), at = old && old.value.lastEventAtUtc > attempt.at ? old.value.lastEventAtUtc : attempt.at, p = resolvePreference(ctx, old, at);
     attempt.at = at;
     mastery.lastSeenAt = at;
+    // NOTE: this mutation of the caller's mastery object is load-bearing —
+    // the caller serializes the same object after this call. Do not copy
+    // the record inside applyAcceptedAttempt or lastScore silently drops.
+    mastery.lastScore = attempt.score ?? (attempt.isCorrect ? 100 : 0);
     mastery.reviewDueAt = nextReview(at, attempt.score ?? (attempt.isCorrect ? 100 : 0), mastery.streak ?? 0);
     attempt.result.reviewDueAtUtc = mastery.reviewDueAt;
     p.lastEventAtUtc = at > p.lastEventAtUtc ? at : p.lastEventAtUtc;

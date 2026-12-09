@@ -1,4 +1,5 @@
 import { request } from "./client";
+import { apiUrl } from "./url";
 
 export type SimulationConfig = {version:1;scope?:'AllAssigned'|'SelectedChapters';preset:'FullEvent'|'ShortPractice'|'Custom';bookKeys:string[];chapters:{bookKey:string;chapter:number}[];includeScripture:boolean;includeIntroductions:boolean;timeMultiplier:1|1.5|2;halfTime:boolean;discussion:'InPerson'|'Chat';audioPresenterId?:string};
 export type SimulationMaterial = {seasonId:string;translation:string;books:{key:string;label:string;chapters:number[]}[];introductionsAvailable:boolean};
@@ -101,6 +102,17 @@ export const pbeApi = {
  declare:(org:string,season:string,targets:PbeTarget[])=>post<void>(`${pbeBase(org,season)}/targets`,{targets}),
  import:(org:string,season:string,questions:PbeAuthorQuestion[],targets:PbeTarget[])=>post<void>(`${pbeBase(org,season)}/questions/import`,{questions,targets}),
  publish:(org:string,season:string,id:string,version:number)=>post<void>(`${pbeBase(org,season)}/questions/${id}/${version}/publish`,{}),
+ // Task 17: PDF export for projector/paper. Returns the PDF bytes as a
+ // Blob; the endpoint answers JSON problem details on failure, which are
+ // surfaced verbatim.
+ exportPdf:async(org:string,season:string,questionIds:string[]):Promise<Blob>=>{
+  const response=await fetch(apiUrl(`${pbeBase(org,season)}/questions/export`),{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({questionIds})});
+  if(!response.ok){let message=`Export failed (${response.status}).`;try{const problem=await response.json() as {detail?:string;title?:string};message=problem.detail??problem.title??message;}catch{/* keep the status message */}throw new Error(message);}
+  return await response.blob();
+ },
+ // Task 16: flag a published question into the curated public sample set
+ // (master-admin only; the endpoint enforces it and answers plainly).
+ flagPublicSample:(input:{orgId:string;seasonId:string;questionId:string;book:string;chapter:number;citation:string})=>post<{id:string;book:string;chapter:number;citation:string}>(`/api/v1/admin/public-questions/flag`,input),
  enabled:(org:string,season:string,enabled:boolean)=>post<void>(`${pbeBase(org,season)}/enabled`,{enabled}),
  introductions:(org:string,season:string)=>request<PbeIntroduction[]>(`${pbeBase(org,season)}/introductions`),
  createIntroduction:(org:string,season:string,input:{bookKey:string;sourceEdition:string;title:string;citation:string;licensingStatus:string;units:{citation:string;canonicalText:string}[]})=>post<PbeIntroduction>(`${pbeBase(org,season)}/introductions`,input),

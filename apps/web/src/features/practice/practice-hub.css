@@ -24,7 +24,7 @@
 .practice-hub .practice-hub-create .ds-select { font-size: var(--er-text-sm); }
 .practice-hub .practice-hub-create form > .ds-button { width: 100%; margin-top: 22px; }
 .practice-hub .practice-hub-scope { padding: 0; margin-top: var(--er-space-4); }
-.practice-hub .practice-hub-scope > summary { display: flex; align-items: center; gap: 6px; min-height: 28px; color: var(--er-teal); font-size: var(--er-text-xs); }
+.practice-hub .practice-hub-scope > summary { display: flex; align-items: center; gap: 6px; min-height: 44px; color: var(--er-teal); font-size: var(--er-text-xs); }
 .practice-hub .practice-hub-scope > summary::before { content: "+"; font-size: var(--er-text-lg); }
 .practice-hub .practice-hub-scope[open] > summary::before { content: "−"; }
 .practice-hub .practice-hub-scope > label { margin-top: var(--er-space-2); }

@@ -121,7 +121,7 @@ describe("Coach directory pages", () => {
   });
   it("honors and retains explicit season selection and deep links assignment management", async () => {
     renderPage(<AssignmentsPage />, "/admin/assignments?seasonId=draft");
-    expect(await screen.findByTestId("coverage-table")).toHaveTextContent("Specialist");
+    expect(await screen.findByTestId("coverage-table")).toHaveTextContent("Required");
     expect(api.coverage).toHaveBeenCalledWith("org-1", "draft");
     expect(screen.getByRole("link", { name: "Manage assignments for Daniel Student" })).toHaveAttribute("href", "/admin/assignments?seasonId=draft&studentId=student-1");
     fireEvent.change(screen.getByRole("combobox", { name: "Season" }), { target: { value: "active" } });

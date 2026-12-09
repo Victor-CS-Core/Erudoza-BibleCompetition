@@ -9,7 +9,7 @@ import { contentHash, RoomCodec } from '../practice/room-storage';
 import type { Room } from '../practice/state';
 const identity = { bundleId: 'bundle', targetId: 'target', buildId: 'build', schemaId: 'schema', mappingId: 'mapping', ticket: 'ticket' }, scope = { kind: 'room', orgId: 'Org', seasonId: 'Season', id: 'Room' };
 it('uses the real closed binding, preserves stage and atomic receipt across owned runtime restart, and excludes engine from production', async () => {
-    const options = { bundle: true, write: false, format: 'esm' as const, platform: 'neutral' as const, target: 'es2022', external: ['cloudflare:workers', 'node:async_hooks'], metafile: true };
+    const options = { bundle: true, write: false, format: 'esm' as const, platform: 'neutral' as const, target: 'es2022', mainFields: ['module', 'main'], external: ['cloudflare:workers', 'node:async_hooks'], metafile: true };
     const closed = await build({ ...options, entryPoints: [new URL('./index.ts', import.meta.url).pathname] }), product = await build({ ...options, entryPoints: [new URL('../index.ts', import.meta.url).pathname] });
     expect(Object.keys(product.metafile!.inputs).some(p => p.endsWith('/maintenance/adapter.ts'))).toBe(false);
     expect(Object.keys(closed.metafile!.inputs).some(p => p.endsWith('/test-runtime.ts'))).toBe(false);

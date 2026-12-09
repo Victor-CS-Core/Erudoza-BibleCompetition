@@ -7,7 +7,7 @@ import { Badge, Button, ExternalLinkButton, Input, Notice, Panel, Select, Textar
 import { parseQuestionImport } from "./practiceUtils";
 import { scopePacks, withinRange } from "../admin/passageRanges";
 
-export function QuestionEditor({ org, data }: { org: string; data: PracticeBootstrap }) {
+export function QuestionEditor({ org, data, canFlagPublicSamples = false }: { org: string; data: PracticeBootstrap; canFlagPublicSamples?: boolean }) {
   const [conversion, setConversion] = useState<PracticeQuestion>();
   const [format, setFormat] = useState("legacy");
   const cache = useQueryClient();
@@ -46,7 +46,7 @@ export function QuestionEditor({ org, data }: { org: string; data: PracticeBoots
     {error && <Notice tone="danger">{error}</Notice>}
     <div className="practice-form"><label>Question season<Select disabled={!data.seasons.length} value={selectedSeason} onChange={e => { setSeason(e.target.value); setConversion(undefined); setPack(""); setUnit(""); setPreview(null); }}>{!data.seasons.length && <option value="">No active seasons</option>}{data.seasons.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></label>
     <label>Question format<Select disabled={!selectedSeason} value={format} onChange={e=>setFormat(e.target.value)}><option value="legacy">Existing Team Practice</option><option value="pbe">PBE training</option></Select></label></div>
-    {!selectedSeason ? <Notice><h3>Set up a season before adding questions</h3><p>Create a season and choose its Scripture passages. Then return here to prepare questions from that material.</p><ExternalLinkButton variant="primary" href="/admin/seasons">Manage seasons</ExternalLinkButton></Notice> : format === "pbe" ? (selectedSeason ? <PbeQuestionEditor key={`${selectedSeason}:${conversion?.id??"new"}:${conversion?.version??0}`} org={org} season={selectedSeason} initialLegacy={conversion}/> : <p>Create an active season first.</p>) : <>
+    {!selectedSeason ? <Notice><h3>Set up a season before adding questions</h3><p>Create a season and choose its Scripture passages. Then return here to prepare questions from that material.</p><ExternalLinkButton variant="primary" href="/admin/seasons">Manage seasons</ExternalLinkButton></Notice> : format === "pbe" ? (selectedSeason ? <PbeQuestionEditor key={`${selectedSeason}:${conversion?.id??"new"}:${conversion?.version??0}`} org={org} season={selectedSeason} initialLegacy={conversion} canFlagPublicSamples={canFlagPublicSamples}/> : <p>Create an active season first.</p>) : <>
     <details className="ds-disclosure" ref={editor}><summary>{identity.id ? "Edit a new question version" : "Create a question"}</summary><form className="practice-editor" onSubmit={e => { e.preventDefault(); prepare(); }}>
       {scope.isError && <Notice tone="danger">Season passages could not load. <Button variant="secondary" onClick={() => void scope.refetch()}>Retry season passages</Button></Notice>}
       {units.isError && <Notice tone="danger">Source passages could not load. <Button variant="secondary" onClick={() => void units.refetch()}>Retry source passages</Button></Notice>}

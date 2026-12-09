@@ -7,7 +7,7 @@ type AuthState = {
   me: Me | null;
   loading: boolean;
   error: string | null;
-  login: (identifier: string, password: string) => Promise<Me>;
+  login: (identifier: string, password: string, remember?: boolean) => Promise<Me>;
   acceptSession: (session: Me) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
@@ -82,9 +82,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthState>(() => ({
     me, loading, error, refresh, acceptSession,
-    login: async (identifier, password) => {
+    login: async (identifier, password, remember = false) => {
       const currentRevision = ++revision.current;
-      const next = await api.login(identifier, password);
+      const next = await api.login(identifier, password, remember);
       if (currentRevision !== revision.current) return next;
       await acceptSession(next);
       return next;

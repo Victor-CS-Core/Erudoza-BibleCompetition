@@ -30,6 +30,16 @@ export function useSeasonBooks(seasonId: string) {
   return { scope, library, books, loading: scope.isPending || library.isPending || sources.some(source => source.isPending), error: scope.error ?? sources.find(source => source.isError)?.error, retry: () => { void scope.refetch(); void library.refetch(); sources.forEach(source => void source.refetch()); } };
 }
 
+/** KRONO-83: the editor speaks two roles — Required vs Optional review.
+ * Specialist study (PrimarySpecialist) and Required coverage
+ * (RequiredCoverage) behave identically in coverage, progress and review
+ * math, so both read as Required; stored type ids are never renamed, so
+ * existing assignments are never orphaned. New Required saves stamp
+ * PrimarySpecialist, the canonical required id. */
+export type PlanRole = "Required" | "Optional";
+export const roleOfType = (type: string): PlanRole => type === "OptionalReview" ? "Optional" : "Required";
+export const typeForRole = (role: PlanRole): string => role === "Optional" ? "OptionalReview" : "PrimarySpecialist";
+
 export function BookAssignmentEditor({ season, studentId, name, nextStudent, onNext, onDirtyChange, showTrainingLink = true }: {
   season: Season; studentId: string; name: string; nextStudent?: string; onNext?: () => void; onDirtyChange?: (dirty: boolean) => void; showTrainingLink?: boolean;
 }) {
@@ -44,10 +54,10 @@ export function BookAssignmentEditor({ season, studentId, name, nextStudent, onN
   const [selected, setSelected] = useState<string[]>([]);
   const [verseRanges, setVerseRanges] = useState<({ packId: string } & VerseSelection)[]>([]);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
-  const [role, setRole] = useState("PrimarySpecialist");
+  const [role, setRole] = useState<PlanRole>("Required");
   // Card 44: the role dropdown starts from the student's existing plan —
   // the strictest role already saved — instead of always mounting at
-  // Specialist. Once the user picks a role themselves, never override it.
+  // Required. Once the user picks a role themselves, never override it.
   const roleTouched = useRef(false);
   const roleInitialized = useRef(false);
   useEffect(() => {
@@ -55,21 +65,25 @@ export function BookAssignmentEditor({ season, studentId, name, nextStudent, onN
     roleInitialized.current = true;
     const order = ["PrimarySpecialist", "RequiredCoverage", "OptionalReview"];
     const top = [...saved].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type))[0];
-    if (top && (self || top.type !== "OptionalReview")) setRole(top.type);
-  }, [saved, self]);
+    if (top) setRole(roleOfType(top.type));
+  }, [saved]);
+  const stampType = typeForRole(role);
+  // KRONO-83: a role change on its own is a saveable change — it applies to
+  // the assignments already saved, not just to chapters saved next.
+  const roleChangePending = saved.some(item => roleOfType(item.type) !== role);
   const [difficultyEdit, setDifficulty] = useState<TrainingDifficulty | null>(null);
   const savedDifficulty = saved[0]?.difficulty ?? "Standard";
   const difficulty = difficultyEdit ?? savedDifficulty;
-  // Difficulty is a per-student season setting with its own save (self flow);
-  // it is never part of a chapter save. Coaches change it from the student's
-  // dashboard, so for them the editor only displays it.
+  // Difficulty is a per-student season setting with its own save; it is
+  // never part of a chapter save. KRONO-83: coaches edit it here in Plan
+  // settings too (it remains available from the student's dashboard).
   const difficultyChanged = !!difficultyEdit && difficultyEdit !== savedDifficulty;
   const toast = useToast();
   const [saveProgress, setSaveProgress] = useState({ completed: 0, total: 0 });
   const [removing, setRemoving] = useState<string | null>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const closed = ["Completed", "Archived"].includes(season.status);
-  const dirty = selected.length > 0 || verseRanges.length > 0 || !!difficultyEdit && difficultyEdit !== saved[0]?.difficulty;
+  const dirty = selected.length > 0 || verseRanges.length > 0 || roleChangePending || !!difficultyEdit && difficultyEdit !== saved[0]?.difficulty;
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => { heading.current?.focus({ preventScroll: true }); }, []);
   const addVerseRange = (packId: string, range: VerseSelection) => {
@@ -86,15 +100,22 @@ export function BookAssignmentEditor({ season, studentId, name, nextStudent, onN
   const save = useMutation({
     retry: false,
     mutationFn: async () => {
+      if (roleChangePending) {
+        // Re-role the saved assignments first: if this fails, no chapter
+        // save has run yet and the error names the real problem.
+        for (const item of saved.filter(entry => roleOfType(entry.type) !== role)) {
+          await withAssignmentTimeout(signal => self ? api.setMyAssignmentRole(org, season.id, item.id, stampType, signal) : lifecycleApi.setAssignmentRole(org, season.id, item.id, stampType, signal));
+        }
+      }
       setSaveProgress({ completed: 0, total: selected.length });
       let completed = 0;
       for (const packId of [...new Set(selected.map(key => key.split("/")[0]))]) {
         const book = data.books.find(book => book.contentPackId === packId)!;
         let confirmedDifficulty: TrainingDifficulty | undefined;
         const result = await saveChapterAssignments({ selectedChapters: selected.filter(key => key.startsWith(`${packId}/`)).map(key => Number(key.split("/")[1])), verseSelections: verseRanges.filter(item => item.packId === packId), eligible: book.units, all: book.all,
-          context: { studentId, contentPackId: packId, type: role }, readAssignments: read,
+          context: { studentId, contentPackId: packId, type: stampType }, readAssignments: read,
           assign: async (range, signal) => {
-            const created = await (self ? api.assignMyself(org, season.id, { contentPackId: packId, range, type: role }, signal) : api.assign(org, season.id, { studentUserId: studentId, contentPackId: packId, range, type: role }, signal));
+            const created = await (self ? api.assignMyself(org, season.id, { contentPackId: packId, range, type: stampType }, signal) : api.assign(org, season.id, { studentUserId: studentId, contentPackId: packId, range, type: stampType }, signal));
             confirmedDifficulty = created.difficulty;
             return created;
           },
@@ -113,12 +134,13 @@ export function BookAssignmentEditor({ season, studentId, name, nextStudent, onN
     onSuccess: (_, advance: boolean) => { setSelected([]); setVerseRanges([]); toast.success("Assignments saved."); onDirtyChange?.(false); void refresh(); if (advance) onNext?.(); },
     onError: () => { void refresh(); },
   });
-  // Self flow only: difficulty saves explicitly through its own endpoint,
-  // never as a chapter-save side effect. An unsaved difficulty edit survives
-  // chapter saves until this runs (or the editor is left).
+  // Difficulty saves explicitly through its own endpoint (the personal one
+  // for your own plan, the coach one for a student's), never as a
+  // chapter-save side effect. An unsaved difficulty edit survives chapter
+  // saves until this runs (or the editor is left).
   const saveDifficulty = useMutation({
     retry: false,
-    mutationFn: async () => withAssignmentTimeout(signal => api.setMyDifficulty(org, season.id, difficulty, signal)),
+    mutationFn: async () => withAssignmentTimeout(signal => self ? api.setMyDifficulty(org, season.id, difficulty, signal) : api.setDifficulty(org, season.id, studentId, difficulty, signal)),
     onSuccess: async updated => {
       setDifficulty(null);
       await cache.cancelQueries({ queryKey, exact: true });
@@ -135,14 +157,14 @@ export function BookAssignmentEditor({ season, studentId, name, nextStudent, onN
     }
   }, onSuccess: async () => { setRemoving(null); toast.success("Assignment removed. Previous progress is preserved."); await refresh(); }, onError: refresh });
   const pending = save.isPending || remove.isPending || saveDifficulty.isPending;
-  const complete = (book: typeof data.books[number], assignments: Assignment[], type = role) => book.units.length > 0 && chapterOptions(book.units, book.all, assignments, { studentId, contentPackId: book.contentPackId, type }).every(chapter => !chapter.remaining.length);
+  const complete = (book: typeof data.books[number], assignments: Assignment[], type = stampType) => book.units.length > 0 && chapterOptions(book.units, book.all, assignments, { studentId, contentPackId: book.contentPackId, type }).every(chapter => !chapter.remaining.length);
   if (data.loading || query.isPending) return <LoadingState label="Loading assignments…" />;
   if (data.error || (query.error && !query.data)) return <Notice tone="danger">Assignments could not load. <Button onClick={() => { data.retry(); void query.refetch(); }}>Try again</Button></Notice>;
   // One book visible at a time: with several season books the editor would
   // otherwise become a long scroll of strips. Selection state is per book, so
   // switching tabs never loses work.
   const activeBook = data.books.find(book => book.contentPackId === activeBookId) ?? data.books[0];
-  const activeOptions = activeBook ? chapterOptions(activeBook.units, activeBook.all, saved, { studentId, contentPackId: activeBook.contentPackId, type: role }) : [];
+  const activeOptions = activeBook ? chapterOptions(activeBook.units, activeBook.all, saved, { studentId, contentPackId: activeBook.contentPackId, type: stampType }) : [];
   const activeRefined = activeBook ? activeOptions.filter(option => selected.includes(`${activeBook.contentPackId}/${option.chapter}`)) : [];
   const change = (keys: string[], checked: boolean) => { save.reset(); setSelected(current => checked ? [...new Set([...current, ...keys])] : current.filter(key => !keys.includes(key))); if (!checked) setVerseRanges(current => current.filter(item => !keys.includes(`${item.packId}/${item.chapter}`))); };
   const chaptersOf = (book: typeof data.books[number]) => selected.filter(key => key.startsWith(`${book.contentPackId}/`)).map(key => Number(key.split("/")[1])).sort((a, b) => a - b);
@@ -166,7 +188,7 @@ export function BookAssignmentEditor({ season, studentId, name, nextStudent, onN
       </div>}
       {data.books.length > 1 && <p className="planner-book-summary" aria-label="Selection summary">{data.books.map((book, index) => {
         const chapters = chaptersOf(book);
-        const ranges = chapters.length ? chapterRanges(chapters, book.units, book.all, saved, { studentId, contentPackId: book.contentPackId, type: role }) : [];
+        const ranges = chapters.length ? chapterRanges(chapters, book.units, book.all, saved, { studentId, contentPackId: book.contentPackId, type: stampType }) : [];
         return <span key={book.contentPackId}>{index > 0 && " · "}<strong>{book.name}</strong> {ranges.length ? formatCoverageScope({ ...ranges[0], rangeCount: ranges.length }) : "—"}</span>;
       })}</p>}
       {activeBook && <fieldset className="planner-chapter-book"><legend>{activeBook.name}</legend>
@@ -186,18 +208,14 @@ export function BookAssignmentEditor({ season, studentId, name, nextStudent, onN
         </div>}
       </fieldset>}
       <details className="planner-settings"><summary>Plan settings · {difficulty}</summary><div className="planner-pair">
-        <label>Assignment role<Select value={role} onChange={event => { roleTouched.current = true; setRole(event.target.value); }}><option value="PrimarySpecialist">Specialist study</option><option value="RequiredCoverage">Required coverage</option>{self && <option value="OptionalReview">Optional review</option>}</Select></label>
-        {self
-          ? <label>Training difficulty<Select value={difficulty} onChange={event => setDifficulty(event.target.value as TrainingDifficulty)}>{["Foundation", "Standard", "Advanced"].map(value => <option key={value}>{value}</option>)}</Select></label>
-          : <div className="planner-format-field"><span>Training difficulty</span><p>{difficulty}</p></div>}
+        <label>Assignment role<Select value={role} onChange={event => { roleTouched.current = true; setRole(event.target.value as PlanRole); }}><option value="Required">Required</option><option value="Optional">Optional review</option></Select></label>
+        <label>Training difficulty<Select value={difficulty} onChange={event => setDifficulty(event.target.value as TrainingDifficulty)}>{["Foundation", "Standard", "Advanced"].map(value => <option key={value}>{value}</option>)}</Select></label>
       </div>
-      <p>The role applies to the chapters you save next. Chapters already saved count as assigned under any role. Specialist study is a member's focus chapters. Required coverage counts toward the team's coverage and can come due for review. Optional review is extra practice for any time — it never comes due and doesn't count toward coverage.</p>
-      {self
-        ? <><p>Difficulty applies to future sessions. It saves on its own — saving chapters never changes it.</p>
-          <div className="planner-difficulty-actions"><Button size="compact" variant="secondary" disabled={!difficultyChanged || !saved.length} onClick={() => saveDifficulty.mutate()}>{saveDifficulty.isPending ? "Saving…" : "Save difficulty"}</Button>{!saved.length && <span className="planner-caption">Save a chapter assignment first — difficulty belongs to your season plan.</span>}{saveDifficulty.isError && <span className="planner-caption">Difficulty could not be saved. Try again.</span>}</div></>
-        : <p>Difficulty applies to future sessions and is set per student for the whole season — change it from this student's dashboard in Students, not here.</p>}
+      <p>The role applies to this student's whole plan for the season, including chapters already saved — change it here and Save assignments updates them. Required chapters count toward the team's coverage and can come due for review. Optional review is extra practice for any time — it never comes due and doesn't count toward coverage.</p>
+      <p>Difficulty applies to future sessions. It saves on its own — saving chapters never changes it.</p>
+      <div className="planner-difficulty-actions"><Button size="compact" variant="secondary" disabled={!difficultyChanged || !saved.length} onClick={() => saveDifficulty.mutate()}>{saveDifficulty.isPending ? "Saving…" : "Save difficulty"}</Button>{!saved.length && <span className="planner-caption">Save a chapter assignment first — difficulty belongs to the season plan.</span>}{saveDifficulty.isError && <span className="planner-caption">Difficulty could not be saved. Try again.</span>}</div>
       </details>
-      <div className="planner-actions"><Button disabled={!selected.length} onClick={() => save.mutate(false)}>{save.isPending && saveProgress.total ? `Saving ${saveProgress.completed} of ${saveProgress.total}…` : pending ? "Saving…" : "Save assignments"}</Button>{nextStudent && <Button variant="secondary" disabled={!selected.length} onClick={() => save.mutate(true)}>Save & next student →</Button>}</div>
+      <div className="planner-actions"><Button disabled={!selected.length && !roleChangePending} onClick={() => save.mutate(false)}>{save.isPending && saveProgress.total ? `Saving ${saveProgress.completed} of ${saveProgress.total}…` : pending ? "Saving…" : "Save assignments"}</Button>{nextStudent && <Button variant="secondary" disabled={!selected.length && !roleChangePending} onClick={() => save.mutate(true)}>Save & next student →</Button>}</div>
       {nextStudent && <p className="planner-caption">Next: {nextStudent}</p>}
     </fieldset>
     {!!saved.length && <div className="planner-saved"><h3>Saved books</h3>{data.books.filter(book => saved.some(item => item.contentPackId === book.contentPackId || !item.contentPackId && book.includes.some(range => range.bookKey === item.bookKey))).map(book => {

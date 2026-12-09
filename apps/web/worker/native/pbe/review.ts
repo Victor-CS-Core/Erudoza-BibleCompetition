@@ -45,3 +45,11 @@ export function groupRecallEvidence(question: PbeQuestion, targets: PbeTarget[],
     }
     return [...grouped.values()].sort((a, b) => a.targetId < b.targetId ? -1 : 1);
 }
+
+/** KRONO-4 Task 6: most-recently-missed first, over the review projection's
+ * persisted `failedSequence` (the accepted-attempt sequence of the target's
+ * most recent miss). A target with no recorded miss sequence sorts last.
+ * This orders the missed-target set itself; served question order remains
+ * the selection engine's least-served spacing design, by intent. */
+export const byMostRecentMiss = (a: { failedSequence?: number | null }, b: { failedSequence?: number | null }): number =>
+  (b.failedSequence ?? -1) - (a.failedSequence ?? -1);

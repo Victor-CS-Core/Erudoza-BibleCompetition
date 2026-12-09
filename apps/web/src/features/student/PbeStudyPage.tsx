@@ -15,6 +15,8 @@ import { academyModeRules, studySessionFraming } from './academyTracks';
 import { diffWords, type DiffToken } from './wordDiff';
 import { PbeAnswerInput } from './PbeAnswerInput';
 import { PbePresentation } from '../study/PbePresentation';
+import { hearAnswer } from '../study/pbeSpeech';
+import { useHearAnswerPreference } from '../study/hearAnswerPreference';
 import './student.css';
 import './pbe-review.css';
 function pending(sessionId: string, cardId: string): PbeSubmission | null {
@@ -193,6 +195,17 @@ export function PbeStudyPage({ saved, seasonId, unavailable }: {
     // (or returned by `next` after attempt 45) pauses the run here.
     const [breakState,setBreakState]=useState<PbeBreakState|null>(saved?.session.break && !saved.session.break.resumedAtMs ? saved.session.break : null);
     const warned=useRef(''), serverClock=useRef<{server:number;observed:number}|null>(null);
+    // KRONO-4 Task 9: hear the answer — untimed reveals only (timed runs
+    // defer feedback by design, so nothing is spoken there). Fires once
+    // per graded card, keyed on the attempt id.
+    const hearPref = useHearAnswerPreference();
+    const spokenAttempt = useRef<string | null>(null);
+    useEffect(() => {
+      if (!hearPref.on || timed || !result) return;
+      if (spokenAttempt.current === result.attemptId) return;
+      spokenAttempt.current = result.attemptId;
+      void hearAnswer(`${result.citation}. ${result.expectedParts.join('. ')}`);
+    }, [hearPref.on, timed, result]);
     // XP reward animation: fired from the submit success path only (never
     // for restored/replayed results or Simulation's deferred receipts), with
     // the student's real profile identity.
@@ -430,7 +443,7 @@ export function PbeStudyPage({ saved, seasonId, unavailable }: {
    {breakState && session && !interruptionSummary && <Panel data-testid="pbe-break"><Badge tone="info">Halftime</Badge><h2 className="mt-3">You’re halfway there</h2><p className="mt-2">You’ve answered {breakState.afterAttempts} of {session.targetCardCount} questions. Take a breather — the clock is paused and your answers so far are saved. When you’re ready, question {breakState.afterAttempts + 1} opens the second half.</p><div className="mt-4"><Button data-testid="resume-after-break" disabled={resumeBreak.isPending} onClick={() => resumeBreak.mutate()}>{resumeBreak.isPending ? 'Continuing…' : `Continue to question ${breakState.afterAttempts + 1}`}</Button></div></Panel>}
    {!card && !breakState && !start.isError && !next.isError && <LoadingState label="Loading your saved PBE questions…"/>}
    {card && !breakState && !interruptionSummary && timed && !presentation && <PbePresentation key={card.id} text={`For ${card.question.points} ${card.question.points === 1 ? 'point' : 'points'}. ${card.question.reference}. ${card.question.prompt}`} onReady={async delivery => { try { const shown = await api.pbeTimed(session!.id, { action: 'present', delivery }) as PbePresentationState; const armed = await api.pbeTimed(session!.id, { action: 'ack', questionId: card.id, revision: shown.revision, delivery }) as PbePresentationState; serverClock.current={server:Date.parse(armed.serverNow),observed:performance.now()}; setPresentation(armed); } catch(error) { setTimingError(error instanceof Error ? error.message : 'The timed rehearsal could not start.'); throw error; } }}/>}
-   {card && (!timed || presentation) && <Panel className="student-challenge" data-testid="challenge-card"><div className="flex flex-wrap items-center justify-between gap-3"><p className="study-card-reference">{card.question.reference}</p><Badge>{card.question.points} points</Badge><p data-testid="card-progress">{card.sequence} / {card.total}</p></div><progress className="training-session-progress" aria-label="Study session progress" value={card.sequence} max={card.total}/><p className="mt-4 flex flex-wrap items-center gap-2" data-testid="pbe-kind"><Badge tone="info">{PBE_KIND_FRAMING[card.question.kind].label}</Badge>{pbeAskType(card.question.prompt) && <Badge data-testid="pbe-ask">{pbeAskType(card.question.prompt)}</Badge>}<span className="text-sm">{PBE_KIND_FRAMING[card.question.kind].framing}</span></p><h2 className="mt-4" data-testid="challenge-prompt">{card.question.prompt}</h2>
+   {card && (!timed || presentation) && <Panel className="student-challenge" data-testid="challenge-card"><div className="flex flex-wrap items-center justify-between gap-3"><p className="study-card-reference">{card.question.reference}</p><Badge>{card.question.points} points</Badge><p data-testid="card-progress">{card.sequence} / {card.total}</p>{!timed && <Button variant={hearPref.on ? "primary" : "secondary"} size="compact" aria-pressed={hearPref.on} onClick={hearPref.toggle}>Hear the answer</Button>}</div><progress className="training-session-progress" aria-label="Study session progress" value={card.sequence} max={card.total}/><p className="mt-4 flex flex-wrap items-center gap-2" data-testid="pbe-kind"><Badge tone="info">{PBE_KIND_FRAMING[card.question.kind].label}</Badge>{pbeAskType(card.question.prompt) && <Badge data-testid="pbe-ask">{pbeAskType(card.question.prompt)}</Badge>}<span className="text-sm">{PBE_KIND_FRAMING[card.question.kind].framing}</span></p><h2 className="mt-4" data-testid="challenge-prompt">{card.question.prompt}</h2>
     {timed && presentation && <><p role="timer">{presentation.responseStartsAtMs && displayedNow < presentation.responseStartsAtMs ? 'Response starts shortly' : `${remaining} seconds remaining`}</p>{warned.current === card.id && remaining !== null && remaining <= 10 && <Notice>Ten seconds remain.</Notice>}</>}
     {card.question.kind === 'TrueFalse' ? <div className="mt-6 flex flex-wrap gap-3" aria-label="True or false">{['True', 'False'].map(value => <Button key={value} aria-pressed={answers[0] === value} variant={answers[0] === value ? 'primary' : 'secondary'} disabled={locked} onClick={() => setAnswers([value])}>{value}</Button>)}</div> : <PbeAnswerInput partPoints={card.question.partPoints} answers={answers} onChange={setAnswers} disabled={locked}/>}
     {frozen.current && !result && <Notice className="mt-4">Saved answer awaiting confirmation. Retry sends these exact answers.</Notice>}

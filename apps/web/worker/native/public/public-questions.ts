@@ -107,6 +107,73 @@ export async function getPublicSample(db: D1Database, id: string): Promise<Publi
 }
 
 /**
+ * Book-scoped read for the public sample pages (Task 16). Same table, same
+ * served shape as listPublicSamples — a read-path addition, not a contract
+ * change. Earliest-flagged first, capped at the page size.
+ */
+export async function listPublicSamplesByBook(db: D1Database, book: string, limit = 5): Promise<PublicQuestion[]> {
+  const rows = await db.prepare(`SELECT ${SERVED_COLUMNS} FROM PublicQuestions WHERE book=? ORDER BY created_at,id LIMIT ?`)
+    .bind(book, Math.min(Math.max(limit, 1), 5)).all<PublicRow>();
+  return rows.results.map(served);
+}
+
+/**
+ * Season -> book-slug -> canonical display name allowlist for the public
+ * sample pages. Mirrors the client map in
+ * src/features/marketing/sampleBooks.ts; a test on each side pins the
+ * identical list. The season segment is validation-only: the store has no
+ * season dimension, so data is scoped by book alone (Task 3 contract).
+ */
+export const PUBLIC_SAMPLE_SEASONS: Record<string, Record<string, string>> = {
+  "pbe-2027": {
+    "mark": "Mark",
+    "1-peter": "1 Peter",
+    "2-peter": "2 Peter",
+    "1-john": "1 John",
+    "2-john": "2 John",
+    "3-john": "3 John",
+  },
+};
+
+/**
+ * Prototype-safe allowlist lookup. A plain `MAP[season]?.[slug]` read
+ * resolves inherited Object.prototype members for keys like "__proto__"
+ * or "toString" — truthy non-strings that would slip past the 404 guard
+ * and reach the store read. Both levels are therefore checked with
+ * Object.hasOwn and the result must be a string.
+ */
+export function sampleBookName(season: string, bookSlug: string): string | undefined {
+  if (!Object.hasOwn(PUBLIC_SAMPLE_SEASONS, season)) return undefined;
+  const books = PUBLIC_SAMPLE_SEASONS[season];
+  if (!Object.hasOwn(books, bookSlug)) return undefined;
+  const name = books[bookSlug];
+  return typeof name === "string" ? name : undefined;
+}
+
+/**
+ * The public sample-pages route: GET /api/v1/public/samples?season=<slug>&book=<slug>
+ * Unauthenticated by design (dispatched before authenticate(), alongside the
+ * guest surface). Reads ONLY the PublicQuestions table — bank records and
+ * student data are unreachable from here, and the served shape has no
+ * evidence field by construction. The slug is translated to the canonical
+ * display name before the read; the book column holds display names.
+ */
+export async function handlePublicSamples(request: Request, env: Env): Promise<Response | null> {
+  const url = new URL(request.url);
+  if (url.pathname !== "/api/v1/public/samples") return null;
+  if (request.method !== "GET") throw new HttpError(404, "Route not found.");
+  const season = url.searchParams.get("season") ?? "";
+  const bookSlug = url.searchParams.get("book") ?? "";
+  const book = sampleBookName(season, bookSlug);
+  if (!book) throw new HttpError(404, "Sample page not found.");
+  const samples = await listPublicSamplesByBook(env.DB, book);
+  return new Response(JSON.stringify({ season, book, samples }), {
+    status: 200,
+    headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" },
+  });
+}
+
+/**
  * Seed set (≤10). If no questions have been flagged yet, the guest quest
  * ships with these synthetic fixture bank questions, each flagged through
  * the same eligibility path (flagPublicSample → toPublicSample) as a real

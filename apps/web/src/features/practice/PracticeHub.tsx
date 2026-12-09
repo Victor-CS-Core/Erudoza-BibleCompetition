@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation, useNavigate } from "react-router-dom";
 import { practiceApi } from "../../api/practice";
+import { isMasterAdminEmail } from "../../api/controlCenter";
 import { trainingApi } from "../../api/training";
 import type { TrainingToday } from "../../api/trainingTypes";
 import { PracticeHero, PracticeMilestones, PracticeMissionCard, PracticeMomentum, PracticePulse, PracticeRoomCard, PracticeStreakCard, SimulationPatchCard, TeamPracticePatchCard, honorPatchState, invitationDestinationText, shelfOrder, shelfSummary, simulationPatchState, type HubCta } from "./PracticeHubSections";
@@ -137,7 +138,7 @@ export function PracticeHub() {
         <PracticeMilestones achievements={data.achievements} seasonName={seasonName} />
       </Panel>
     </>}
-    {data && coach && <div id="question-bank"><QuestionEditor org={org} data={data} /></div>}
+    {data && coach && <div id="question-bank"><QuestionEditor org={org} data={data} canFlagPublicSamples={isMasterAdminEmail(me?.email)} /></div>}
     <p className="practice-hub-footnote">Team Practice uses your season’s assigned material. Arcade adds up to 25% as a speed bonus; PBE uses rubric points.</p>
   </div>;
 }

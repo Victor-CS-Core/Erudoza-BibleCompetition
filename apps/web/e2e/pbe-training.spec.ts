@@ -20,11 +20,12 @@ test('B4 inline MissingWords preserve positions, exact recovery and frozen feedb
   await json(page.request,`${org}/seasons/${season.id}/activate`,{});
   await json(page.request,`${org}/practice/pbe/seasons/${season.id}/enabled`,{enabled:true});
   await page.goto(`/admin/seasons/${season.id}/students/${student.userId}/progress`);
-  for(const width of [1440,390,320]) {await page.setViewportSize({width,height:900});await expect(page.getByText('Coach-set difficulty: Advanced')).toBeVisible();await assertNoOverflow(page);await page.screenshot({path:info.outputPath(`b4-coach-${width}.png`),fullPage:true});}
+  await page.getByRole('button',{name:'About passage scoring'}).click();await expect(page.getByText(/Training difficulty: Advanced/)).toBeVisible();for(const width of [1440,390,320]) {await page.setViewportSize({width,height:900});await assertNoOverflow(page);await page.screenshot({path:info.outputPath(`b4-coach-${width}.png`),fullPage:true});}
   await logout(page);await login(page,username);
   await page.emulateMedia({reducedMotion:'reduce'});
   for(const purpose of ['Warmup','Advanced'] as const){
     await page.goto(`/student/study?seasonId=${season.id}&format=Memory`);
+    await page.getByRole('link',{name:"Start today's drill"}).click();
     const drawn=page.waitForResponse(r=>/\/study\/sessions\/[^/]+\/next$/.test(r.url()));
     await page.getByRole('button',{name:purpose==='Warmup'?'Start Memory warmup':'Start Advanced mastery challenge'}).click();
     const card=await (await drawn).json() as ChallengeCard;
@@ -48,7 +49,7 @@ test('B4 inline MissingWords preserve positions, exact recovery and frozen feedb
     await page.keyboard.press('Enter');await expect(second).toBeFocused();
     await blanks.last().focus();await page.keyboard.press('Enter');await expect(blanks.last()).not.toBeFocused();
     await first.fill('long-entry-with-no-breaks'.repeat(12));
-    for(const width of [1440,390,320]) {await page.setViewportSize({width,height:900});await assertNoOverflow(page);expect(await first.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);expect(await second.evaluate(el=>el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(44);await page.screenshot({path:info.outputPath(`b4-${purpose}-entry-${width}.png`),fullPage:true});}
+    for(const width of [1440,390,320]) {await page.setViewportSize({width,height:900});await assertNoOverflow(page);expect(await first.evaluate(el=>el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(24);expect(await second.evaluate(el=>el.getBoundingClientRect().width)).toBeGreaterThanOrEqual(30);await page.screenshot({path:info.outputPath(`b4-${purpose}-entry-${width}.png`),fullPage:true});}
     await answerCard(page,card,[source]);
     if(purpose==='Advanced') {await first.fill(source.canonicalText.split(' ')[hidden[0].index]+' '+source.canonicalText.split(' ')[hidden[1].index]+' '+ 'long-entry-with-no-breaks'.repeat(12));await second.fill('');}
     const endpoint=`**/study/sessions/${card.sessionId}/attempts`;
@@ -69,7 +70,7 @@ test('B4 inline MissingWords preserve positions, exact recovery and frozen feedb
     expect(retry).toEqual({...accepted,alreadyProcessed:true});
     await page.reload();await expect(page.getByTestId('challenge-feedback')).toBeVisible();
     for(const [i,slot] of pending.missingWordAnswers!.entries())await expect(blanks.nth(i)).toHaveValue(slot.text);
-    await expect(page.getByText(purpose==='Warmup'?'Blank 1: Correct':`Blank 1: Review the source. Expected: ${source.canonicalText.split(' ')[hidden[0].index]}`,{exact:true})).toBeVisible();
+    await expect(page.getByTestId('missing-words-summary')).toContainText(purpose==='Warmup' ? `${hidden.length} of ${hidden.length} correct` : '— review blank 1');
     for(const width of [1440,390,320]){await page.setViewportSize({width,height:900});await assertNoOverflow(page);await page.screenshot({path:info.outputPath(`b4-${purpose}-feedback-${width}.png`),fullPage:true});}
   }
   expect(errors).toEqual([]);

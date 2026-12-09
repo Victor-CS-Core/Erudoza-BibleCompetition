@@ -121,6 +121,27 @@ function MemoryStudyPage({initialSaved}:{initialSaved?:ResumedSession}) {
   // directly — a due-review entry must land in the review session itself,
   // not in a Practice-purpose chooser.
   const choosePurpose=mode==="Practice"&&!!progress.data?.pbeEnabled&&!requestedSessionId&&!memoryChallenge;
+  // KRONO-4 Task 5: cloze density preference (memory-v3 Fill in the Blank).
+  // Persisted per student; null = no preference, so the server applies its
+  // per-profile default. The ref feeds the card query so a change applies
+  // to the next generated card without disturbing the one on screen.
+  const [density, setDensityState] = useState<"some" | "most" | "every" | null>(null);
+  const densityRef = useRef<"some" | "most" | "every" | null>(null);
+  useEffect(() => { if (!me?.userId) return; const saved = localStorage.getItem("erudoza:cloze-density:" + me.userId); if (saved === "some" || saved === "most" || saved === "every") { densityRef.current = saved; setDensityState(saved); } }, [me?.userId]);
+  const chooseDensity = (value: "some" | "most" | "every") => { densityRef.current = value; setDensityState(value); if (me?.userId) localStorage.setItem("erudoza:cloze-density:" + me.userId, value); };
+  // KRONO-4 Task 8: Easy typing preference — persisted per student, sent at
+  // session start (the session carries it; grading reads the session, so
+  // changing this mid-session applies from the NEXT session).
+  const [easyTyping, setEasyTypingState] = useState(false);
+  const easyTypingRef = useRef(false);
+  useEffect(() => { if (!me?.userId) return; const saved = localStorage.getItem("erudoza:easy-typing:" + me.userId) === "1"; easyTypingRef.current = saved; setEasyTypingState(saved); }, [me?.userId]);
+  const toggleEasyTyping = () => { const next = !easyTypingRef.current; easyTypingRef.current = next; setEasyTypingState(next); if (me?.userId) localStorage.setItem("erudoza:easy-typing:" + me.userId, next ? "1" : "0"); };
+  const easyTypingControl = (
+    <div className="mt-4" data-testid="easy-typing">
+      <Button variant={easyTyping ? "primary" : "secondary"} aria-pressed={easyTyping} onClick={toggleEasyTyping}>Easy typing</Button>
+      <p className="mt-2 text-sm">For Fill in the Blank: one-letter slips count as spelling slips — half marks right away plus the spelling second chance, never full marks for a slip. Applies from your next session.</p>
+    </div>
+  );
   const trackReady = progress.isSuccess && (canStartAcademyTrack(track, progress.data) || (missionReview && progress.data.seasonStatus === "Active"));
   const [sessionId, setSessionId] = useState<string | null>(null);
   const loadedSession = useRef<string | null>(null);
@@ -164,14 +185,16 @@ function MemoryStudyPage({initialSaved}:{initialSaved?:ResumedSession}) {
       }
       // Unscoped starts keep the exact call shape they have always used;
       // only a passage-scoped start passes the scope argument.
-      if (passageScope) return api.startSession(progress.data!.seasonId, sessionMode, context, "Memory", memoryChallenge, undefined, passageScope);
-      return memoryChallenge ? api.startSession(progress.data!.seasonId, sessionMode, context, "Memory", memoryChallenge) : api.startSession(progress.data!.seasonId, sessionMode, context);
+      // Easy typing rides along only when it is on, so an off start keeps
+      // the exact call shape it has always used.
+      if (passageScope) return easyTypingRef.current ? api.startSession(progress.data!.seasonId, sessionMode, context, "Memory", memoryChallenge, undefined, passageScope, true) : api.startSession(progress.data!.seasonId, sessionMode, context, "Memory", memoryChallenge, undefined, passageScope);
+      return memoryChallenge ? (easyTypingRef.current ? api.startSession(progress.data!.seasonId, sessionMode, context, "Memory", memoryChallenge, undefined, undefined, true) : api.startSession(progress.data!.seasonId, sessionMode, context, "Memory", memoryChallenge)) : (easyTypingRef.current ? api.startSession(progress.data!.seasonId, sessionMode, context, "Memory", undefined, undefined, undefined, true) : api.startSession(progress.data!.seasonId, sessionMode, context));
     },
   });
 
   const card = useQuery({
     queryKey: ["card", sessionId, me?.organizationId, me?.userId],
-    queryFn: () => api.nextCard(sessionId!),
+    queryFn: () => densityRef.current ? api.nextCard(sessionId!, densityRef.current) : api.nextCard(sessionId!),
     enabled: !!sessionId,
     retry: false,
     staleTime: Infinity,
@@ -480,6 +503,7 @@ function MemoryStudyPage({initialSaved}:{initialSaved?:ResumedSession}) {
       <Button onClick={()=>setPurposeChoice({seasonId:progress.data!.seasonId,purpose:'Warmup'})}>Start Memory warmup</Button>
       {progress.data?.assignments.some(a=>a.difficulty==='Advanced') && <Button variant="secondary" onClick={()=>setPurposeChoice({seasonId:progress.data!.seasonId,purpose:'Advanced'})}>Start Advanced mastery challenge</Button>}
     </div>
+    {easyTypingControl}
   </Panel></div>;
 
   return (
@@ -506,6 +530,20 @@ function MemoryStudyPage({initialSaved}:{initialSaved?:ResumedSession}) {
         {current?.activityType !== "MissingWords" && <h2 className="er-scripture mt-6 text-2xl leading-relaxed" data-testid="challenge-prompt">
           {current?.prompt ?? "Loading your next practice question…"}
         </h2>}
+        {current?.activityType === 'MissingWords' && easyTypingControl}
+        {current?.activityType === 'MissingWords' && mode !== "Simulation" && current.generatorVersion === "memory-v3" && (
+          <div className="mt-4" data-testid="cloze-density">
+            <p className="text-sm font-medium">How much of the verse hides?</p>
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="How much of the verse hides">
+              {(["some", "most", "every"] as const).map((step) => {
+                const locked = step === "every" && current.evidenceProfile === "memory-cued-v3";
+                return <Button key={step} variant={density === step ? "primary" : "secondary"} aria-pressed={density === step} disabled={locked} onClick={() => chooseDensity(step)}>{step === "some" ? "Some words" : step === "most" ? "Most words" : "Every word"}</Button>;
+              })}
+            </div>
+            <p className="mt-2 text-sm">Changes apply to your next card.{current.evidenceProfile === "memory-cued-v3" ? " Every word unlocks in Advanced quests." : ""}</p>
+            {current.clozeCapped && <p className="mt-1 text-sm" data-testid="cloze-capped-note">This Warmup quest caps the blanks — every word unlocks in Advanced quests.</p>}
+          </div>
+        )}
         {current ? (
           current.activityType === 'MissingWords' ? <MissingWordsInput
             key={current.id} tokens={current.tokens} values={displaySlotValues}
@@ -561,6 +599,7 @@ function MemoryStudyPage({initialSaved}:{initialSaved?:ResumedSession}) {
               {result.sourceText}
             </p>
           )}
+          {typeof result.score === "number" && <p className="mt-2 text-sm" data-testid="attempt-score-line">Card score: {result.score} / 100{answerDiff ? ` · ${answerDiff.expected.filter(t => t.status === "match").length} of ${answerDiff.expected.length} words matched` : ""}</p>}
           <p className="mt-3 text-sm text-[var(--er-success-ink)]" data-testid="mastery-impact">
             Your {result.skillLabel ?? "wording"} score: {fixSummary?.skillScore ?? result.skillScore ?? result.exactWordingScore} / 100 · Level: {fixSummary?.masteryLevel ?? result.masteryLevel}
           </p>
