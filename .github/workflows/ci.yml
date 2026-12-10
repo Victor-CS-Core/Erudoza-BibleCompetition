@@ -79,6 +79,36 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: apps/web
       - run: npm run test:e2e
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: e2e-failures
+          path: apps/web/test-results/
+          retention-days: 7
+
+  e2e-native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+        working-directory: apps/web
+      - run: npm --workspace apps/web run build:native
+      - run: npx playwright test --config playwright.native.config.ts
+        working-directory: apps/web
+      - run: npx playwright test --config playwright.sw.config.ts
+        working-directory: apps/web
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: e2e-native-failures
+          path: apps/web/test-results/
+          retention-days: 7
 
   infra:
     runs-on: ubuntu-latest
