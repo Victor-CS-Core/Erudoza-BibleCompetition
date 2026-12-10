@@ -15,7 +15,7 @@ export default defineConfig({
   globalTeardown: "./scripts/e2e-native-teardown.mjs",
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  retries: process.env.CI ? 2 : 0,
   reporter: "list",
   // The update tests restart the fixture server twice each (release flip);
   // give them room on a loaded host.

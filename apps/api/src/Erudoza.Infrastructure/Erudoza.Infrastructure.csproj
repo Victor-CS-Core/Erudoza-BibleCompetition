@@ -7,24 +7,26 @@
 
   <ItemGroup>
     <PackageReference Include="Azure.Storage.Blobs" Version="12.29.1" />
-    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.11" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.11" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.11">
+    <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.16">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.11" />
-    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.11" />
-    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.11" />
-    <!-- Card 27: pin the transitive System.Security.Cryptography.Pkcs to the
-         patched 9.0.21 line. EF Core SqlServer 10.0.11 pulls SqlClient 6.1.6,
-         whose Pkcs range [9.0.11, ) resolves to the NU1903/NU1902-flagged
-         9.0.11; this direct reference wins graph-wide (nearest wins) and
-         satisfies every SqlClient dependency group ([9.0.11, ) / [8.0.1, )). -->
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="9.0.21" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.16" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Binder" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.16" />
+    <!-- Card 27 / KRONO-137: pin System.Security.Cryptography.Pkcs directly.
+         Originally (Card 27) this held the patched 9.0.21 line because EF Core
+         SqlServer 10.0.11's SqlClient 6.1.6 ranges resolved to the flagged
+         9.0.11. SqlServer 10.0.16 now depends on Pkcs >= 10.0.13 directly
+         (and SqlClient 6.1.8), so the pin moves to the 10.0.16 servicing
+         line: it satisfies SqlServer's floor and every SqlClient dependency
+         group, and keeps the whole graph on the patched train. -->
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.16" />
   </ItemGroup>
 
   <PropertyGroup>

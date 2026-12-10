@@ -48,6 +48,31 @@ async function createRoomViaApi(page: Page, path: string, body: Record<string, u
   await page.goto(`${page.url().includes("/admin") ? "/admin/practice" : "/student/practice"}/${room.id}`);
   return room;
 }
+async function createRoomViaCoachHandover(coach: Page, path: string, body: Record<string, unknown>, recipient: { page: Page; id: string }) {
+  // KRONO-133: the native worker only lets a coach (Adult Owner/Admin) create
+  // rooms, so the coach creates the room and hands it over — the recipient is
+  // invited to Team 2, accepts, is swapped onto Team 1, receives ownership and
+  // the coach leaves — landing the recipient exactly where direct student
+  // creation used to: alone on Team 1 as owner, captain and scribe.
+  const me = await json(coach.request, "/api/v1/me");
+  let room = await createRoomViaApi(coach, path, body);
+  room = await command(coach, path, room, "invite", { targetUserId: recipient.id, team: 2 });
+  const inbox = await json(recipient.page.request, `${path}/bootstrap`);
+  const invitation = inbox.invitations.find((invite: { roomId: string }) => invite.roomId === room.id);
+  room = await json(recipient.page.request, `${path}/invitations/${invitation.id}/accept`, { team: 2 });
+  // Accepting bumps the room revision out of band (room.ts), so re-read the
+  // room before the revision-checked swap/owner commands (state.ts).
+  room = await json(coach.request, `${path}/rooms/${room.id}`);
+  room = await command(coach, path, room, "swap", { targetUserId: recipient.id, otherUserId: me.userId });
+  room = await command(coach, path, room, "owner", { targetUserId: recipient.id });
+  await command(coach, path, room, "leave");
+  const verified = await json(recipient.page.request, `${path}/rooms/${room.id}`);
+  expect(verified.ownerId).toBe(recipient.id);
+  expect(verified.members).toHaveLength(1);
+  expect(verified.members[0]).toMatchObject({ userId: recipient.id, team: 1, captain: true, scribe: true });
+  expect(verified.members.some((member: { userId: string }) => member.userId === me.userId)).toBe(false);
+  return verified;
+}
 async function expectSavedFellowshipAvatar(page: Page, userId: string) {
   const avatar = page.getByRole("button", { name: "Account", exact: true }).locator("[data-profile-user]");
   await expect(avatar).toHaveAttribute("data-profile-user", userId);
@@ -103,7 +128,8 @@ test("real browsers invite, synchronize and earn server-measured speed points", 
       await capturePractice(page, info, role, "hub");
     }
     await a.page.setViewportSize({ width: 1440, height: 1000 });
-    await createRoomViaApi(a.page, fixture.path, { seasonId: fixture.seasonId, teamSize: 1, questionCount: 10, coached: false });
+    const handedOver = await createRoomViaCoachHandover(admin, fixture.path, { seasonId: fixture.seasonId, teamSize: 1, questionCount: 10, coached: false }, a);
+    await a.page.goto(`/student/practice/${handedOver.id}`);
     await expect(a.page).toHaveURL(/\/student\/practice\/[a-f0-9-]+(?:\?seasonId=[a-f0-9-]+)?$/);
     await expect(a.page.getByText("Live connection", { exact: true })).toBeVisible();
     const roomId = new URL(a.page.url()).pathname.split("/").pop()!;
@@ -121,7 +147,11 @@ test("real browsers invite, synchronize and earn server-measured speed points", 
     await expect.poll(async () => (await json(a.page.request, `${fixture.path}/rooms/${roomId}`)).members.find((member: { userId: string }) => member.userId === a.id).team).toBe(2);
     await a.page.getByRole("button", { name: "I’m ready" }).click();
     await b.page.getByRole("button", { name: "I’m ready" }).click();
-    await expect(a.page.getByRole("button", { name: "Start match" })).toBeEnabled();
+    // KRONO-98 stage 1 (server truth): Start match enables exactly when every active team is
+    // full and every member is ready (the page's allReady) — poll the room JSON for that state.
+    await expect.poll(async () => { const room = await json(a.page.request, `${fixture.path}/rooms/${roomId}`); return Array.from({ length: room.teamCount }, (_, i) => i + 1).every(team => room.members.filter((member: { team: number }) => member.team === team).length === room.teamSize) && room.members.every((member: { ready: boolean }) => member.ready); }, { timeout: 30000 }).toBe(true);
+    // KRONO-98 stage 2 (client sync): this page still has to render that state — explicit bound.
+    await expect(a.page.getByRole("button", { name: "Start match" })).toBeEnabled({ timeout: 30000 });
     await a.page.getByRole("button", { name: "Start match" }).click();
     await expect(a.page.getByRole("button", { name: "Submit team answer" })).toBeEnabled({ timeout: 30000 });
     await expect(b.page.getByRole("button", { name: "Submit team answer" })).toBeEnabled({ timeout: 5000 });
@@ -164,7 +194,7 @@ test("5v5 completes ten scored questions with ten authenticated players, refresh
   const players: Awaited<ReturnType<typeof newPlayer>>[] = [];
   try {
     for (let i = 0; i < 10; i++) players.push(await newPlayer(browser, admin, fixture.org, `Five-side ${i + 1}`));
-    let room = await json(players[0].page.request, `${fixture.path}/rooms`, { seasonId: fixture.seasonId, teamSize: 5, questionCount: 10, coached: false });
+    let room = await createRoomViaCoachHandover(admin, fixture.path, { seasonId: fixture.seasonId, teamSize: 5, questionCount: 10, coached: false }, players[0]);
     for (let i = 1; i < 10; i++) {
       room = await command(players[0].page, fixture.path, room, "invite", { targetUserId: players[i].id, team: i < 5 ? 1 : 2 });
       const inbox = await json(players[i].page.request, `${fixture.path}/bootstrap`);
@@ -222,7 +252,8 @@ test("coach in Student mode joins by invitation, completes a match and wears an 
   const other = await newPlayer(browser, coach, fixture.org, 'Coach practice partner');
   try {
     await other.page.goto('/student/practice');
-    await createRoomViaApi(other.page, fixture.path, { seasonId: fixture.seasonId, teamSize: 1, questionCount: 10, coached: false });
+    const handedOver = await createRoomViaCoachHandover(coach, fixture.path, { seasonId: fixture.seasonId, teamSize: 1, questionCount: 10, coached: false }, other);
+    await other.page.goto(`/student/practice/${handedOver.id}`);
     await expect(other.page).toHaveURL(/\/student\/practice\/[a-f0-9-]+(?:\?seasonId=[a-f0-9-]+)?$/);
     const roomId = new URL(other.page.url()).pathname.split('/').pop()!;
     await other.page.getByRole('combobox', { name: /^Invite player/ }).selectOption(me.userId);
@@ -318,14 +349,18 @@ test('PBE six-student independent room reads twice, retries a locked final and r
    for(let n=current.members.some((m:{userId:string})=>m.userId===players[0].id)?1:0;n<players.length;n++){current=await command(creator,fixture.path,current,'invite',{targetUserId:players[n].id,team:1});const inbox=await json(players[n].page.request,fixture.path+'/bootstrap');const invite=inbox.invitations.find((i:{roomId:string})=>i.roomId===current.id);current=await json(players[n].page.request,`${fixture.path}/invitations/${invite.id}/accept`,{team:1});}
    for(const player of players)current=await command(player.page,fixture.path,current,'ready');return current;
   }
-  room=await fillRoom(room,admin);await owner.goto(`/student/practice/${id}`);await expect(owner.getByRole('button',{name:'Start match',exact:true})).toBeEnabled();await expect(owner.getByRole('heading',{name:'Team 2',exact:true})).toHaveCount(0);await capturePractice(owner,info,'student','pbe-six-lobby');
+  // KRONO-98: fillRoom readies everyone through the API, so server state is already final here;
+  // stage 1 polls it as a diagnostic, stage 2 bounds this page's own sync/render of the enabled button.
+  room=await fillRoom(room,admin);await owner.goto(`/student/practice/${id}`);await expect.poll(async()=>{const r=await json(owner.request,`${fixture.path}/rooms/${id}`);return Array.from({length:r.teamCount},(_,i)=>i+1).every(team=>r.members.filter((m:{team:number})=>m.team===team).length===r.teamSize)&&r.members.every((m:{ready:boolean})=>m.ready);},{timeout:30000}).toBe(true);await expect(owner.getByRole('button',{name:'Start match',exact:true})).toBeEnabled({timeout:30000});await expect(owner.getByRole('heading',{name:'Team 2',exact:true})).toHaveCount(0);await capturePractice(owner,info,'student','pbe-six-lobby');
   await owner.getByRole('button',{name:'Start match',exact:true}).click();await expect(owner.getByRole('button',{name:'I’m ready to hear the question'})).toBeVisible();room=await json(owner.request,`${fixture.path}/rooms/${id}`);const first=room.question.id;
   await capturePractice(owner,info,'student','pbe-reading');await owner.getByRole('button',{name:'I’m ready to hear the question'}).click();await owner.getByRole('button',{name:'Finished first reading'}).click();await owner.getByRole('button',{name:'Finished second reading'}).click();
   await expect(owner.getByRole('button',{name:'Submit team answer'})).toBeEnabled({timeout:10000});await owner.getByRole('textbox',{name:'Answer 1',exact:true}).fill(answer);await owner.getByRole('button',{name:'Save team draft'}).click();await expect(owner.getByRole('button',{name:'Submit team answer'})).toBeEnabled();
   let lost=false;let originalId='';let retryId='';await owner.route(`**/practice/rooms/${id}/commands`,async route=>{const payload=route.request().postDataJSON();if(payload.action==='submit'){if(!lost){lost=true;originalId=payload.commandId;expect((await route.fetch()).ok()).toBeTruthy();await route.abort();return;}retryId=payload.commandId;}await route.continue();});
   await owner.getByRole('button',{name:'Submit team answer'}).click();await owner.getByRole('button',{name:'Retry original action'}).click();await expect(owner.getByRole('button',{name:'Retry original action'})).toHaveCount(0);expect(retryId).toBe(originalId);
   room=await json(owner.request,`${fixture.path}/rooms/${id}`);expect(room.results[0]).toMatchObject({answers:[answer],accuracyHundredths:100,speedHundredths:0,availableHundredths:100});expect(room.scores).toHaveLength(1);await expect(owner.getByText('1.00 / 1.00 rubric points').first()).toBeVisible();await capturePractice(owner,info,'student','pbe-rubric-review');
-  let replay=await json(owner.request,fixture.path+'/rooms',{seasonId:fixture.seasonId,format:'Pbe',teamCount:1,teamSize:6,questionCount:10,coached:false});replay=await fillRoom(replay);replay=await command(owner,fixture.path,replay,'start');expect(replay.question.id).not.toBe(first);await owner.goto(`/student/practice/${replay.id}`);await expect(owner.getByRole('button',{name:'I’m ready to hear the question'})).toBeVisible();
+  // KRONO-133: creation is coach-only in the native worker, so the replay room is created
+  // and filled through the admin context; players[0] still starts it as team-1 captain.
+  let replay=await json(admin.request,fixture.path+'/rooms',{seasonId:fixture.seasonId,format:'Pbe',teamCount:1,teamSize:6,questionCount:10,coached:false});replay=await fillRoom(replay,admin);replay=await command(owner,fixture.path,replay,'start');expect(replay.question.id).not.toBe(first);await owner.goto(`/student/practice/${replay.id}`);await expect(owner.getByRole('button',{name:'I’m ready to hear the question'})).toBeVisible();
  }finally{for(const player of players)await player.context.close().catch(()=>{});}
 });
 
@@ -355,7 +390,9 @@ test('PBE coached presentation waits for two readings and both current student s
   for(const n of [0,2]){const student=players[n].page;await student.goto(`/student/practice/${room.id}`);await expect(student.getByRole('button',{name:'Ready for coach presentation'})).toBeVisible();if(n===0)await capturePractice(student,info,'student','pbe-coached-ready');await student.getByRole('button',{name:'Ready for coach presentation'}).click();await expect(student.getByRole('button',{name:'Ready for coach presentation'})).toHaveCount(0);if(n===0)expect((await json(admin.request,`${fixture.path}/rooms/${room.id}`)).phase).toBe('Presentation');}
   await expect(admin.getByRole('button',{name:'Submit team answer'})).toHaveCount(0);
   for(const n of [0,2]){const student=players[n].page;await expect(student.getByRole('button',{name:'Submit team answer'})).toBeEnabled({timeout:10000});await student.getByRole('textbox',{name:'Answer 1',exact:true}).fill(answer);await student.getByRole('button',{name:'Submit team answer'}).click();}
-  await expect(admin.getByRole('button',{name:'Next question',exact:true})).toBeEnabled();room=await json(admin.request,`${fixture.path}/rooms/${room.id}`);expect(room.phase).toBe('Review');expect(room.results).toHaveLength(2);expect(Object.values(room.presentationDelivery)).toEqual(['Coach','Coach']);await capturePractice(admin,info,'coach','pbe-coached-review');
+  // KRONO-98: stage 1 polls the room JSON until the phase the button derives from holds;
+  // stage 2 bounds the admin page's own sync/render of the enabled button.
+  await expect.poll(async()=>(await json(admin.request,`${fixture.path}/rooms/${room.id}`)).phase,{timeout:30000}).toBe('Review');await expect(admin.getByRole('button',{name:'Next question',exact:true})).toBeEnabled({timeout:30000});room=await json(admin.request,`${fixture.path}/rooms/${room.id}`);expect(room.phase).toBe('Review');expect(room.results).toHaveLength(2);expect(Object.values(room.presentationDelivery)).toEqual(['Coach','Coach']);await capturePractice(admin,info,'coach','pbe-coached-review');
   await admin.getByRole('button',{name:'Next question',exact:true}).click();await expect(admin.getByRole('button',{name:'Confirm first coach reading'})).toBeVisible();
  }finally{for(const player of players)await player.context.close().catch(()=>{});}
 });
@@ -379,7 +416,11 @@ test('PBE deferred review lets students finish and replay before a coach correct
    if(n===0){await student.getByRole('button',{name:'Flag answer',exact:true}).click();await student.getByRole('textbox',{name:'Reason for review',exact:true}).fill('Please check the second frozen rubric part later.');await student.getByRole('button',{name:'Request coach review',exact:true}).press('Enter');await expect(student.getByText('Review pending',{exact:true}).first()).toBeVisible();}
   }
   await expect(student.getByText('Provisional result',{exact:true})).toBeVisible({timeout:20000});await capturePractice(student,info,'student','deferred-pending-complete');
-  await student.getByRole('link',{name:'Back to Team Practice',exact:true}).click();const replayRoom=await json(student.request,fixture.path+'/rooms',{seasonId:fixture.seasonId,format:'Pbe',teamCount:1,teamSize:2,questionCount:10});await student.goto(`/student/practice/${replayRoom.id}?seasonId=${fixture.seasonId}`);await expect(student).toHaveURL(url=>/^\/student\/practice\/[a-f0-9-]+$/.test(url.pathname)&&url.searchParams.get('seasonId')===fixture.seasonId);expect(new URL(student.url()).pathname).not.toContain(room.id);
+  await student.getByRole('link',{name:'Back to Team Practice',exact:true}).click();
+// KRONO-133: creation is coach-only in the native worker, so the admin creates the replay
+// room and invites the student, who accepts — the navigation below lands on a room the
+// student genuinely participates in, not an access-denied view.
+const replayCreated=await json(admin.request,fixture.path+'/rooms',{seasonId:fixture.seasonId,format:'Pbe',teamCount:1,teamSize:2,questionCount:10});await command(admin,fixture.path,replayCreated,'invite',{targetUserId:players[0].id,team:1});const replayInbox=await json(student.request,fixture.path+'/bootstrap');const replayInvite=replayInbox.invitations.find((i:{roomId:string})=>i.roomId===replayCreated.id);const replayRoom=await json(student.request,`${fixture.path}/invitations/${replayInvite.id}/accept`,{team:1});await student.goto(`/student/practice/${replayRoom.id}?seasonId=${fixture.seasonId}`);await expect(student).toHaveURL(url=>/^\/student\/practice\/[a-f0-9-]+$/.test(url.pathname)&&url.searchParams.get('seasonId')===fixture.seasonId);expect(new URL(student.url()).pathname).not.toContain(room.id);
   await admin.goto('/admin/practice/reviews');await expect(admin.getByRole('heading',{name:questions.find(q=>q.id===firstQuestion)!.prompt,exact:true})).toBeVisible();await capturePractice(admin,info,'coach','deferred-queue');await admin.getByLabel(/Part 2 points/).fill('1');await admin.keyboard.press('Tab');await expect(admin.getByRole('textbox',{name:'Reason for the correction',exact:true})).toBeFocused();await admin.getByRole('textbox',{name:'Reason for the correction',exact:true}).fill('Frozen source supports both requested parts.');await admin.getByRole('button',{name:'Save rubric correction',exact:true}).press('Enter');await expect(admin.getByText(/Practice evidence is up to date/)).toBeVisible();
   await student.goto(`/student/practice/${room.id}`);await student.getByRole('button',{name:'Refresh reviewed scores',exact:true}).click();await expect(student.getByText('Finalized result',{exact:true})).toBeVisible();const first=student.locator('details.practice-review').filter({hasText:questions.find(q=>q.id===firstQuestion)!.prompt});await first.locator('summary').click();await expect(first.getByText('Review resolved',{exact:true})).toBeVisible();await capturePractice(student,info,'student','deferred-resolved');
   const saved=await json(student.request,`${fixture.path}/rooms/${room.id}`);expect(saved.results.find((r:{questionId:string})=>r.questionId===firstQuestion)).toMatchObject({answers:[words[0],'wrong'],accuracyHundredths:200,originalAccuracyHundredths:100,dispute:{status:'Resolved',revision:2}});

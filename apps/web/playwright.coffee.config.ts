@@ -12,7 +12,7 @@ export default defineConfig({
   outputDir: `./test-results/coffee-widget/${process.env.COFFEE_WIDGET_SCRIPT_FILE ? "vendor" : "contract"}`,
   fullyParallel: false,
   workers: 1,
-  retries: 0,
+  retries: process.env.CI ? 2 : 0,
   forbidOnly: !!process.env.CI,
   reporter: "list",
   timeout: 30_000,

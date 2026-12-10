@@ -69,6 +69,10 @@ it('runs the complete eight-card flow and rebuilds legacy mastery from original 
   // the sequential draw it was written against.
   await app.db.prepare("UPDATE Records SET data=json_set(data,'$.deckOrder',json(?)),revision=revision+1 WHERE kind='session' AND id=?").bind(JSON.stringify([...sourceIds,...sourceIds,sourceIds[0],sourceIds[1]]),session.id).run();
   const base=`/api/v1/study/sessions/${session.id}`, types=new Set<string>();
+  // KRONO-138: the n===0 tamper below rewrites a source's canonicalText to
+  // prove generated cards are immutable; capture the original first so the
+  // end of this test can restore it (see the repair at the bottom).
+  let tamperedSourceId='',tamperedText='';
   expect((await request(`${base}/complete`,'POST')).status).toBe(400);
   for(let n=0;n<8;n++) {
     const card=await (await request(`${base}/next`)).json() as {id:string;activityType:string}; types.add(card.activityType);
@@ -76,6 +80,8 @@ it('runs the complete eight-card flow and rebuilds legacy mastery from original 
     const saved=JSON.parse(row!.data).cards.find((c:{id:string})=>c.id===card.id);
     const value={clientSubmissionId:`flow-${n}`,challengeCardId:card.id,submittedAnswer:saved.answerKey.canonicalAnswer,responseTimeMs:30,hintsUsed:false};
     if(n===0) {
+      tamperedSourceId=saved.sourceUnitId;
+      tamperedText=JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='source' AND id=?").bind(tamperedSourceId).first<{data:string}>())!.data).canonicalText as string;
       await app.db.prepare("UPDATE Records SET data=json_set(data,'$.canonicalText','Modified after immutable card generation'),revision=revision+1 WHERE kind='source' AND id=?").bind(saved.sourceUnitId).run();
       expect(await (await request(`${base}/next`)).json()).toEqual(card);
     }
@@ -92,6 +98,14 @@ it('runs the complete eight-card flow and rebuilds legacy mastery from original 
   expect(await (await request(base)).json()).toMatchObject({summary:{attempted:8,correct:8}});
   const mastery=await app.db.prepare("SELECT data FROM Records WHERE kind='mastery'").all<{data:string}>();
   expect(mastery.results.map(r=>JSON.parse(r.data)).every(m=>m.algorithmVersion===MASTERY_VERSION&&m.exactWording<=40)).toBe(true);
+  // KRONO-138: repair the shared fixture. The n===0 tamper rewrote the drawn
+  // source's text (5 hideable tokens instead of the seeded 7); later tests in
+  // this file draw from the same sources through shuffled decks, so leaving
+  // the tamper in place makes their cloze density depend on the draw.
+  // Restore the captured original and prove the restore landed.
+  await app.db.prepare("UPDATE Records SET data=json_set(data,'$.canonicalText',?),revision=revision+1 WHERE kind='source' AND id=?").bind(tamperedText,tamperedSourceId).run();
+  const restored=JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='source' AND id=?").bind(tamperedSourceId).first<{data:string}>())!.data);
+  expect(restored.canonicalText).toBe(tamperedText);
 });
 it('keeps mastery atomic across simultaneous sessions and freezes each session difficulty',async()=>{
   expect((await request('/api/v1/study/sessions','POST',{seasonId:season,mode:'Review'})).status).toBe(400);

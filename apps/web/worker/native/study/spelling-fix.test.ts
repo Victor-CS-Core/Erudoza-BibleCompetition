@@ -31,8 +31,8 @@ afterAll(async () => { await app?.runtime.dispose(); });
 
 /** Same fixture shape as missing-word-routes.test.ts: start a session,
  * draw the first card, then freeze its blanks to the expected words. */
-async function fixture(expected: string[], mode: 'Practice' | 'Simulation' = 'Practice') {
-  const session = await (await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode })).json() as Session;
+async function fixture(expected: string[], mode: 'Practice' | 'Simulation' = 'Practice', easyTyping = false) {
+  const session = await (await request('/api/v1/study/sessions', 'POST', { seasonId: season, mode, ...(easyTyping ? { easyTyping: true } : {}) })).json() as Session;
   const base = `/api/v1/study/sessions/${session.id}`;
   await request(`${base}/next`);
   const saved = JSON.parse((await app.db.prepare("SELECT data FROM Records WHERE kind='session' AND id=?").bind(session.id).first<{ data: string }>())!.data) as Session;
@@ -171,7 +171,7 @@ it('a failed fix keeps the blank incorrect, names the verse spelling, and allows
   expect(response.status).toBe(200);
   const fixed = await response.json() as { correctedCount: number; xpEarned: number; results: { index: number; isCorrect: boolean; expected: string }[] };
   expect(fixed).toMatchObject({ correctedCount: 0, xpEarned: 0 });
-  expect(fixed.results).toEqual([{ index: 2, isCorrect: false, expected: 'beginning', spelling: true }]);
+  expect(fixed.results).toEqual([{ index: 2, isCorrect: false, expected: 'beginning', spelling: true, forgiven: false }]);
   // No mastery movement and no second fix.
   expect((await masteryFor(card.knowledgeUnitId))?.exactWording).toBe(wordingBefore);
   expect((await fix(base, card.id, [{ index: 2, text: 'beginning' }])).status).toBe(409);
@@ -184,4 +184,201 @@ it('offers no fix when no blank was a spelling slip', async () => {
   const result = await submitSlots(base, body, ['banana', 'potato']);
   expect(result.spellingEligible).toBeUndefined();
   expect((await fix(base, card.id, slots(['beginning', 'created']))).status).toBe(400);
+});
+
+// ---------------------------------------------------------------------------
+// KRONO-97: the spelling-fix recompute must preserve the Easy-typing seam.
+// First grading pays each forgiven blank half ((correct + forgiven/2) /
+// total, stamped into attempt.score); the old option-less recompute dropped
+// those halves, so a partial fix rewrote mastery BELOW the first grading.
+// The recompute now re-derives the forgiven sets under the session's own
+// options, counts preserved forgiven halves, and floors the result at the
+// first grading's score. Forgiven-class blanks in these fixtures are the
+// widened-class shapes: 2-letter slips ('in'->'im', 'go'->'gp') and a
+// deletion down to 2 letters ('the'->'te') — distance-1 slips on 3+ letter
+// words are standard slips, never forgiven.
+// ---------------------------------------------------------------------------
+const payloadForgiven = (a: Attempt) => (a.answerPayload as { easyTypingForgiven?: number } | undefined)?.easyTypingForgiven;
+
+it('KRONO-97: a partial fix of forgiven blanks holds the seam score instead of clawing it back', async () => {
+  const { base, card, body } = await fixture(['the', 'word', 'in', 'go'], 'Practice', true);
+  // 2 exact + 2 forgiven: (2 + 2/2) / 4 = 75 at first grading.
+  const result = await submitSlots(base, body, ['the', 'word', 'im', 'gp']);
+  expect(result.score).toBe(75);
+  expect(result.spellingEligible).toEqual([4, 5]);
+  const attempt = await savedAttempt(result.attemptId);
+  expect(payloadForgiven(attempt)).toBe(2);
+  expect(attempt.assistedEasyTyping).toBe(true);
+  // Correct ONE forgiven blank; retype the other with forgiven-class text.
+  // The old recompute recorded (2 + 1/2) / 4 = 63 and re-derived mastery at
+  // 63 — trying the fix moved the learner backwards.
+  const response = await fix(base, card.id, [{ index: 4, text: 'in' }, { index: 5, text: 'gp' }]);
+  expect(response.status).toBe(200);
+  const fixed = await response.json() as { correctedCount: number; effectiveScore: number };
+  expect(fixed).toMatchObject({ correctedCount: 1, effectiveScore: 75 });
+  expect((await savedAttempt(result.attemptId)).spellingFix?.effectiveScore).toBe(75);
+  const mastery = await masteryFor(card.knowledgeUnitId);
+  expect(mastery?.lastAttemptId).toBe(result.attemptId);
+  expect(mastery?.lastScore).toBe(75);
+});
+
+it('KRONO-97: fully correcting both forgiven blanks pays the same halves — no double count, no loss', async () => {
+  const { base, card, body } = await fixture(['the', 'word', 'in', 'go'], 'Practice', true);
+  const result = await submitSlots(base, body, ['the', 'word', 'im', 'gp']);
+  expect(result.score).toBe(75);
+  const response = await fix(base, card.id, [{ index: 4, text: 'in' }, { index: 5, text: 'go' }]);
+  expect(response.status).toBe(200);
+  const fixed = await response.json() as { correctedCount: number; effectiveScore: number };
+  // Each corrected blank pays the second-chance half — exactly the half the
+  // seam already paid: (2 + 2/2) / 4 = 75, not 100 and not 63.
+  expect(fixed).toMatchObject({ correctedCount: 2, effectiveScore: 75 });
+  expect((await masteryFor(card.knowledgeUnitId))?.lastScore).toBe(75);
+});
+
+it('KRONO-97: a no-correction fix records the first-grading score and leaves mastery untouched', async () => {
+  const { base, card, body } = await fixture(['the', 'word', 'in', 'go'], 'Practice', true);
+  const result = await submitSlots(base, body, ['the', 'word', 'im', 'gp']);
+  expect(result.score).toBe(75);
+  const before = await masteryFor(card.knowledgeUnitId);
+  // Retype both forgiven blanks with (still) forgiven-class text: nothing
+  // is corrected, so mastery is not re-derived — and the recorded fix
+  // score is the first grading's 75, not the old recompute's 50.
+  const response = await fix(base, card.id, [{ index: 4, text: 'im' }, { index: 5, text: 'gp' }]);
+  expect(response.status).toBe(200);
+  const fixed = await response.json() as { correctedCount: number; effectiveScore: number; xpEarned: number };
+  expect(fixed).toMatchObject({ correctedCount: 0, effectiveScore: 75, xpEarned: 0 });
+  const after = await masteryFor(card.knowledgeUnitId);
+  expect(after?.exactWording).toBe(before?.exactWording);
+  expect(after?.reviewDueAt).toBe(before?.reviewDueAt);
+  expect(after?.lastScore).toBe(75);
+  expect(after?.lastAttemptId).toBe(result.attemptId);
+});
+
+it('KRONO-97: wrecking the other forgiven blank into a plain wrong word cannot drop the score (floor)', async () => {
+  const { base, card, body } = await fixture(['the', 'word', 'in', 'go'], 'Practice', true);
+  const result = await submitSlots(base, body, ['the', 'word', 'im', 'gp']);
+  expect(result.score).toBe(75);
+  // Correct 'in'; wreck 'go' into a plain wrong word. The composed formula
+  // alone gives (2 + 1/2) / 4 = 63 — the floor holds the first grading.
+  const response = await fix(base, card.id, [{ index: 4, text: 'in' }, { index: 5, text: 'zz' }]);
+  expect(response.status).toBe(200);
+  const fixed = await response.json() as { correctedCount: number; effectiveScore: number };
+  expect(fixed).toMatchObject({ correctedCount: 1, effectiveScore: 75 });
+  expect((await masteryFor(card.knowledgeUnitId))?.lastScore).toBe(75);
+});
+
+it('KRONO-97: wrecking a forgiven blank into a standard near-miss is floored the same way', async () => {
+  const { base, card, body } = await fixture(['the', 'word', 'in', 'go'], 'Practice', true);
+  // 'the' answered 'te' — a deletion down to 2 letters, forgiven-class;
+  // 'in' answered 'im', also forgiven. (2 + 2/2) / 4 = 75.
+  const result = await submitSlots(base, body, ['te', 'word', 'im', 'go']);
+  expect(result.score).toBe(75);
+  expect(result.spellingEligible).toEqual([2, 4]);
+  // Correct 'in'; retype 'the' as 'tha' — now a standard near-miss, so the
+  // formula alone drops that blank's half: (2 + 1/2) / 4 = 63; floor: 75.
+  const response = await fix(base, card.id, [{ index: 2, text: 'tha' }, { index: 4, text: 'in' }]);
+  expect(response.status).toBe(200);
+  const fixed = await response.json() as { correctedCount: number; effectiveScore: number };
+  expect(fixed).toMatchObject({ correctedCount: 1, effectiveScore: 75 });
+  expect((await masteryFor(card.knowledgeUnitId))?.lastScore).toBe(75);
+});
+
+it('KRONO-97: standard-slip-only attempts (Easy typing on) price the fix exactly as before', async () => {
+  const { base, card, body } = await fixture(['beginning', 'created'], 'Practice', true);
+  const result = await submitSlots(base, body, ['begining', 'creatde']);
+  expect(result.score).toBe(0);
+  expect(result.spellingEligible).toEqual([2, 3]);
+  expect(payloadForgiven(await savedAttempt(result.attemptId))).toBe(0);
+  // Partial fix (one corrected, the other retyped unchanged): the pre-seam
+  // number (0 + 1/2) / 2 = 25, unchanged by the recompute fix.
+  const response = await fix(base, card.id, [{ index: 2, text: 'beginning' }, { index: 3, text: 'creatde' }]);
+  expect(response.status).toBe(200);
+  const fixed = await response.json() as { correctedCount: number; effectiveScore: number };
+  expect(fixed).toMatchObject({ correctedCount: 1, effectiveScore: 25 });
+  expect((await masteryFor(card.knowledgeUnitId))?.lastScore).toBe(25);
+});
+
+it('KRONO-97: mixed attempt — correcting the standard slip raises the score and keeps the forgiven half', async () => {
+  const { base, card, body } = await fixture(['beginning', 'in'], 'Practice', true);
+  // 'begining' is a standard slip (no seam pay); 'im' is forgiven (half):
+  // first grading (0 + 1/2) / 2 = 25.
+  const result = await submitSlots(base, body, ['begining', 'im']);
+  expect(result.score).toBe(25);
+  expect(result.spellingEligible).toEqual([2, 3]);
+  const response = await fix(base, card.id, [{ index: 2, text: 'beginning' }, { index: 3, text: 'im' }]);
+  expect(response.status).toBe(200);
+  const fixed = await response.json() as { correctedCount: number; effectiveScore: number };
+  // (0 + (1 corrected + 1 forgiven-preserved) / 2) / 2 = 50: the standard
+  // slip's half is earned by the correction, the forgiven half is kept.
+  expect(fixed).toMatchObject({ correctedCount: 1, effectiveScore: 50 });
+  expect((await masteryFor(card.knowledgeUnitId))?.lastScore).toBe(50);
+});
+
+it('KRONO-97: with Easy typing off the widened class does not exist — a 2-letter slip earns no fix', async () => {
+  const { base, card, body } = await fixture(['in', 'go']);
+  const result = await submitSlots(base, body, ['im', 'gp']);
+  expect(result.score).toBe(0);
+  expect(result.spellingEligible).toBeUndefined();
+  expect((await fix(base, card.id, [{ index: 2, text: 'in' }])).status).toBe(400);
+});
+
+it('KRONO-97: a standard slip retyped into forgiven-class text mints no new credit', async () => {
+  const { base, card, body } = await fixture(['the', 'in'], 'Practice', true);
+  // 'tha' is a standard slip (no seam pay); 'im' is forgiven (half):
+  // first grading (0 + 1/2) / 2 = 25.
+  const result = await submitSlots(base, body, ['tha', 'im']);
+  expect(result.score).toBe(25);
+  expect(result.spellingEligible).toEqual([2, 3]);
+  // Retype the standard slip into forgiven-class text ('te') without
+  // correcting it; leave the forgiven blank as-is. A recompute keyed off
+  // the MERGED evaluation's forgiven count would mint a second half (50);
+  // the intersection formula counts only originally-forgiven blanks, so
+  // the recorded score stays 25.
+  const response = await fix(base, card.id, [{ index: 2, text: 'te' }, { index: 3, text: 'im' }]);
+  expect(response.status).toBe(200);
+  const fixed = await response.json() as { correctedCount: number; effectiveScore: number };
+  expect(fixed).toMatchObject({ correctedCount: 0, effectiveScore: 25 });
+  expect((await savedAttempt(result.attemptId)).spellingFix?.effectiveScore).toBe(25);
+});
+
+it('KRONO-97: a superseded attempt records the floored fix score and leaves mastery untouched', async () => {
+  const { base, card, body } = await fixture(['the', 'word', 'in', 'go'], 'Practice', true);
+  const result = await submitSlots(base, body, ['the', 'word', 'im', 'gp']);
+  expect(result.score).toBe(75);
+  // Simulate a newer attempt superseding this one as the verse's latest
+  // evidence (the re-derivation guard keys on lastAttemptId).
+  const rows = (await app.db.prepare("SELECT id,data FROM Records WHERE kind='mastery'").all()).results as { id: string; data: string }[];
+  const row = rows.map(r => ({ id: r.id, value: JSON.parse(r.data) as Mastery })).find(r => r.value.knowledgeUnitId === card.knowledgeUnitId);
+  expect(row).toBeTruthy();
+  row!.value.lastAttemptId = 'a-newer-attempt';
+  await app.db.prepare("UPDATE Records SET data=?,revision=revision+1 WHERE kind='mastery' AND id=?").bind(JSON.stringify(row!.value), row!.id).run();
+  const before = await masteryFor(card.knowledgeUnitId);
+  const response = await fix(base, card.id, [{ index: 4, text: 'in' }, { index: 5, text: 'gp' }]);
+  expect(response.status).toBe(200);
+  const fixed = await response.json() as { correctedCount: number; effectiveScore: number };
+  // The recorded fix score is still the floored 75 (the old recompute
+  // recorded 63), but mastery is NOT re-derived for a superseded attempt.
+  expect(fixed).toMatchObject({ correctedCount: 1, effectiveScore: 75 });
+  const after = await masteryFor(card.knowledgeUnitId);
+  expect(after?.lastAttemptId).toBe('a-newer-attempt');
+  expect(after?.lastScore).toBe(before?.lastScore);
+  expect(after?.exactWording).toBe(before?.exactWording);
+  expect(after?.reviewDueAt).toBe(before?.reviewDueAt);
+});
+
+it('KRONO-97: retyping a forgiven blank into a near-miss with no corrections — the floor carries the recorded score', async () => {
+  const { base, card, body } = await fixture(['the', 'word', 'in', 'go'], 'Practice', true);
+  const result = await submitSlots(base, body, ['te', 'word', 'im', 'go']);
+  expect(result.score).toBe(75);
+  const before = await masteryFor(card.knowledgeUnitId);
+  // Nothing corrected; 'the' retyped 'te' -> 'tha' (a standard near-miss),
+  // so the formula alone loses that blank's half: (2 + 1/2) / 4 = 63. The
+  // floor, not the formula, carries the recorded score back to 75.
+  const response = await fix(base, card.id, [{ index: 2, text: 'tha' }, { index: 4, text: 'im' }]);
+  expect(response.status).toBe(200);
+  const fixed = await response.json() as { correctedCount: number; effectiveScore: number };
+  expect(fixed).toMatchObject({ correctedCount: 0, effectiveScore: 75 });
+  const after = await masteryFor(card.knowledgeUnitId);
+  expect(after?.exactWording).toBe(before?.exactWording);
+  expect(after?.lastScore).toBe(75);
 });

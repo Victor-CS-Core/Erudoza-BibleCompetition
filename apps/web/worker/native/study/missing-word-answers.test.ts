@@ -7,7 +7,7 @@ describe('spelling flag (twin of wordDiff.ts isSpellingPair)', () => {
 
   it('flags a one-letter slip and a transposition without changing the verdict or score', () => {
     // Mirrors wordDiff.test.ts: 'baptized'/'baptised' and 'receive'/'recieve'.
-    expect(slot('baptized', 'baptised')).toEqual({ index: 0, isCorrect: false, expected: 'baptized', spelling: true });
+    expect(slot('baptized', 'baptised')).toEqual({ index: 0, isCorrect: false, expected: 'baptized', spelling: true, forgiven: false });
     expect(slot('receive', 'recieve').spelling).toBe(true);
     const graded = evaluateMissingWordAnswers([{ index: 0, text: 'baptized', hidden: true }], [{ index: 0, text: 'baptised' }]);
     expect(graded).toMatchObject({ isCorrect: false, score: 0, evaluationCode: 'Incorrect' });
@@ -59,9 +59,9 @@ describe('evaluateMissingWordAnswers', () => {
     expect(evaluateMissingWordAnswers(tokens, [
       { index: 2, text: 'alpha' }, { index: 3, text: '' }, { index: 4, text: 'beta gamma' },
     ]).results).toEqual([
-      { index: 2, isCorrect: true, expected: 'alpha', spelling: false },
-      { index: 3, isCorrect: false, expected: 'beta', spelling: false },
-      { index: 4, isCorrect: false, expected: 'gamma', spelling: false },
+      { index: 2, isCorrect: true, expected: 'alpha', spelling: false, forgiven: false },
+      { index: 3, isCorrect: false, expected: 'beta', spelling: false, forgiven: false },
+      { index: 4, isCorrect: false, expected: 'gamma', spelling: false, forgiven: false },
     ]);
     expect(evaluateMissingWordAnswers(tokens, [
       { index: 2, text: 'beta' }, { index: 3, text: 'alpha' }, { index: 4, text: 'gamma' },
@@ -82,9 +82,9 @@ describe('evaluateMissingWordAnswers', () => {
       evaluationCode: 'PartialMatch',
       easyTypingForgiven: 0,
       results: [
-        { index: 8, isCorrect: true, expected: 'again', spelling: false },
-        { index: 4, isCorrect: false, expected: 'then', spelling: false },
-        { index: 9, isCorrect: true, expected: 'again', spelling: false },
+        { index: 8, isCorrect: true, expected: 'again', spelling: false, forgiven: false },
+        { index: 4, isCorrect: false, expected: 'then', spelling: false, forgiven: false },
+        { index: 9, isCorrect: true, expected: 'again', spelling: false, forgiven: false },
       ],
     });
   });
@@ -144,7 +144,7 @@ describe('evaluateMissingWordAnswers', () => {
       score: 0,
       evaluationCode: 'Incorrect',
       easyTypingForgiven: 0,
-      results: [{ index: 7, isCorrect: false, expected: '“”', spelling: false }],
+      results: [{ index: 7, isCorrect: false, expected: '“”', spelling: false, forgiven: false }],
     });
     expect(evaluateMissingWordAnswers(tokens, [{ index: 7, text: '“”' }]).isCorrect).toBe(true);
   });
@@ -165,6 +165,20 @@ describe('KRONO-4 Task 8: Easy typing widens the slip class + score seam (approv
     expect(on.score).toBe(50);
     expect(on.evaluationCode).toBe('PartialMatch');
     expect(one('in', 'im').score).toBe(0); // setting off: no credit, as today
+  });
+
+  it('KRONO-97: the per-result forgiven flag is true exactly for seam-forgiven blanks', () => {
+    // Seam-forgiven (Easy typing widened class only): flag true.
+    expect(one('in', 'im', true).results[0]).toMatchObject({ spelling: true, forgiven: true });
+    expect(one('the', 'te', true).results[0]).toMatchObject({ spelling: true, forgiven: true }); // deletion down to 2 letters
+    // Standard slip: spelling true but NOT seam-forgiven, setting on or off.
+    expect(one('baptized', 'baptised', true).results[0]).toMatchObject({ spelling: true, forgiven: false });
+    expect(one('baptized', 'baptised').results[0]).toMatchObject({ spelling: true, forgiven: false });
+    // Correct and plain-wrong blanks are never forgiven.
+    expect(one('grace', 'grace', true).results[0]).toMatchObject({ isCorrect: true, forgiven: false });
+    expect(one('grace', 'peace', true).results[0]).toMatchObject({ spelling: false, forgiven: false });
+    // Setting off: the widened class does not exist, so no flag.
+    expect(one('in', 'im').results[0]).toMatchObject({ spelling: false, forgiven: false });
   });
 
   it('forgives a QWERTY-adjacent substitution and counts it once', () => {

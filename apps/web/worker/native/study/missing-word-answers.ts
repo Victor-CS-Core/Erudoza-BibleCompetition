@@ -1,7 +1,7 @@
 import { normalizeText, type Token } from './engine';
 
 export interface MissingWordAnswer { index: number; text: string }
-export interface MissingWordResult { index: number; isCorrect: boolean; expected: string; spelling: boolean }
+export interface MissingWordResult { index: number; isCorrect: boolean; expected: string; spelling: boolean; /** KRONO-97: true only when the slip owes its spelling classification to Easy typing alone (the widened class below) — the seam-paid half. The spelling-fix recompute reads this off fresh evaluations of the original and merged answer sets to preserve those halves; it is never trusted from a stored payload. */ forgiven: boolean }
 
 /** Spelling near-miss rule — the worker twin of the client's
  * `isSpellingPair` in src/features/student/wordDiff.ts (the worker cannot
@@ -103,7 +103,7 @@ export function evaluateMissingWordAnswers(tokens: Token[], answers: MissingWord
     const standardSlip = !isCorrect && isSpellingNearMiss(token.text, text);
     const forgiven = !isCorrect && !standardSlip && options?.easyTyping === true && isEasyTypingForgiven(token.text, text);
     if (forgiven) easyTypingForgiven++;
-    return { index: token.index, isCorrect, expected: token.text, spelling: standardSlip || forgiven };
+    return { index: token.index, isCorrect, expected: token.text, spelling: standardSlip || forgiven, forgiven };
   });
   const isCorrect = results.every(result => result.isCorrect);
   // Score seam (approved 2026-12-07): each Easy-typing-forgiven blank
