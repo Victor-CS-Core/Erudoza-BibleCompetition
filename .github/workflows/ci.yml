@@ -99,15 +99,33 @@ jobs:
       - run: npx playwright install --with-deps chromium
         working-directory: apps/web
       - run: npm --workspace apps/web run build:native
-      - run: npx playwright test --config playwright.native.config.ts
+      # Per-spec invocations: each one boots a fresh fixture org, so season
+      # creation in one spec cannot exhaust the product pilot cap (12
+      # seasons per club) for the specs after it. The spec list is derived
+      # from the native config's testMatch - the single source of truth -
+      # and extraction failure fails this step loudly.
+      - name: Native e2e (per-spec fixture isolation)
         working-directory: apps/web
+        run: |
+          specs=$(node -e "const s=require('fs').readFileSync('playwright.native.config.ts','utf8');const m=s.match(/testMatch:\[([^\]]+)\]/);if(!m)process.exit(1);const f=[...m[1].matchAll(/['\"]([^'\"]+)['\"]/g)].map(x=>x[1]);if(!f.length)process.exit(1);console.log(f.join(' '))")
+          echo "Native specs (from playwright.native.config.ts testMatch): $specs"
+          failed=0
+          for spec in $specs; do
+            echo "::group::native $spec"
+            npx playwright test --config playwright.native.config.ts "e2e/$spec" || failed=1
+            echo "::endgroup::"
+          done
+          exit $failed
       - run: npx playwright test --config playwright.sw.config.ts
+        if: ${{ !cancelled() }}
         working-directory: apps/web
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
           name: e2e-native-failures
-          path: apps/web/test-results/
+          path: |
+            apps/web/test-results/
+            !apps/web/test-results/native-assets/**
           retention-days: 7
 
   infra:
