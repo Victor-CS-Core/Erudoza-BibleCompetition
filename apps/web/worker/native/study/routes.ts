@@ -421,13 +421,34 @@ async function spellingFix(ctx: RequestContext, sessionId: string, input: { chal
     // first attempt, so a "corrected" verdict means exactly what a correct
     // first answer would have meant.
     const merged = attempt.answerPayload.answers.map(a => { const fix = answers.find(f => f.index === a.index); return fix ? { index: a.index, text: fix.text } : a; });
+    // KRONO-97: grade under the session's own options, exactly as first
+    // grading did (Simulation is already refused above, so the mode term
+    // of the grading expression is constant here). The old recompute ran
+    // option-less and silently dropped the halves first grading paid for
+    // Easy-typing-forgiven blanks, so a partial fix could move a learner's
+    // mastery BACKWARDS. The recompute below preserves every half first
+    // grading awarded, and floors the result at the first grading's score:
+    // the second chance can hold or raise that score, never lower it.
+    const gradingOptions = { easyTyping: session.easyTyping === true };
+    // Reproduce the first grading deterministically from the stored
+    // original answers — never trust a persisted classification. This
+    // cannot throw: the originals were validated against these same
+    // snapshot-checked tokens at submit time.
+    const origEval = evaluateMissingWordAnswers(card.payload.tokens, attempt.answerPayload.answers, gradingOptions);
+    const originallyForgiven = new Set(origEval.results.filter(r => r.forgiven).map(r => r.index));
     let evaluation: ReturnType<typeof evaluateMissingWordAnswers>;
-    try { evaluation = evaluateMissingWordAnswers(card.payload.tokens, merged); } catch { return fail('Invalid spelling fix answers.'); }
+    try { evaluation = evaluateMissingWordAnswers(card.payload.tokens, merged, gradingOptions); } catch { return fail('Invalid spelling fix answers.'); }
     const results = evaluation.results.filter(r => eligibleSet.has(r.index));
     const corrected = results.filter(r => r.isCorrect);
+    // Forgiven blanks the fix left forgiven-class (retyped, still not
+    // exact) keep the half first grading paid. Only blanks forgiven at
+    // FIRST grading count: a standard slip retyped into forgiven-class
+    // text mints no new credit in the fix path.
+    const forgivenStillCount = evaluation.results.filter(r => r.forgiven && originallyForgiven.has(r.index)).length;
     const totalBlanks = attempt.answerPayload.results.length;
     const correctBefore = attempt.answerPayload.results.filter(r => r.isCorrect).length;
-    const effectiveScore = Math.round((correctBefore + corrected.length / 2) / totalBlanks * 100);
+    const mergedScore = Math.round((correctBefore + (corrected.length + forgivenStillCount) / 2) / totalBlanks * 100);
+    const effectiveScore = Math.max(mergedScore, attempt.score);
     const now = trainingNow();
     const w: Writes = { statements: [], guards: [] };
     const full = attempt.hintsUsed ? XP_VALUES.attemptCorrectHints : XP_VALUES.attemptCorrectNoHints;
