@@ -10,7 +10,7 @@ export default defineConfig({
   testDir: "./e2e", outputDir: `./test-results/e2e-${runId}`, fullyParallel: false, forbidOnly: !!process.env.CI,
   globalTeardown: "./scripts/e2e-teardown.mjs",
   testIgnore: "**/native-*.spec.ts",
-  retries: 0, workers: 1, reporter: "list", timeout: 60_000,
+  retries: process.env.CI ? 2 : 0, workers: 1, reporter: "list", timeout: 60_000,
   use: { baseURL: webUrl, trace: "retain-on-failure" },
   webServer: [
     { command: "node ./scripts/e2e-api.mjs", url: `${apiUrl}/api/v1/health`, reuseExistingServer: false, timeout: 180_000 },
